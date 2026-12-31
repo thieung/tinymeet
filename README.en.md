@@ -4,9 +4,15 @@
 
 [Tiếng Việt](README.md) · [Setup](#setup) · [Workflow](#workflow) · [Terminal](#terminal) · [Choose a CLI model](#choose-a-cli-model) · [Privacy](#privacy) · [Development](#development)
 
-TinyMeet records microphone and system audio on separate tracks or transcribes an existing file. It drafts a summary, decisions, open questions and action items. Select a timestamp to replay the original audio. The desktop app can also read the summary and assignments aloud in Vietnamese using the Trúc Ly voice.
+TinyMeet is built on **[TinyASR by dkaraush](https://github.com/dkaraush/tinyasr)**. The [Blood adapter](native/asr/main.blood) calls TinyASR directly to transcribe each audio track locally and obtain word timestamps. TinyMeet uses them to link decisions and assignments back to the original audio. Qwen handles summaries and VieNeu reads the results in Vietnamese using the Trúc Ly voice.
 
-The app is called **TinyMeet Blood** on macOS. Its interface and prompts are in Vietnamese. [Download the experimental 2.0.0 DMG](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) for **macOS 15 or later on Apple Silicon**. Once the models are installed, the default workflow runs on your Mac without an AI subscription or API key.
+**[Releases](https://github.com/thieung/tinymeet/releases) · Apple Silicon · macOS 15+**. The app UI and prompts are in Vietnamese. In-app model installation starts with 2.1.0. For 2.0.0 see the [previous setup instructions](https://github.com/thieung/tinymeet/blob/v2.0.0/README.en.md#setup).
+
+## Microsoft Teams and Slack Huddles
+
+Join on your Mac. After obtaining consent, open TinyMeet and click **Bắt đầu thu**. Opening the app alone does not record. Check both meters. Headphones reduce duplicate speech. System audio includes notifications and other apps. Muting yourself in the call may leave the separate TinyMeet microphone track active. No bot joins the call.
+
+Click **Dừng và tạo biên bản** when you leave. Transcription starts after recording stops. TinyMeet does not automatically detect calls, stop on hangup or separate individual remote speakers. To process an existing file, use **Nhập file**.
 
 > [!IMPORTANT]
 > Review the recording before relying on names, commitments or dates. The local model can miss substantial parts of long meetings. Audio channels identify sources, not individual speakers.
@@ -15,17 +21,14 @@ The app is called **TinyMeet Blood** on macOS. Its interface and prompts are in 
 
 ### Install the disk image
 
-1. Download the [disk image](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) and [SHA-256 file](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg.sha256) from [GitHub Releases](https://github.com/thieung/tinymeet/releases/tag/v2.0.0). In their directory, run `shasum -a 256 -c TinyMeet-2.0.0-macOS-arm64.dmg.sha256`.
-2. Open the DMG and drag **TinyMeet Blood** to **Applications**. Launch it there. Vietnamese transcription includes TinyASR and Silero VAD. No developer toolchain is required.
-3. For optional local summaries and narration, keep the DMG mounted. Install [Homebrew](https://brew.sh/) in `/opt/homebrew`, allow about 3.1 GiB for the models and environment, and run the following commands. You can reanalyze transcripts after setup.
+1. Open the DMG, drag **TinyMeet Blood** to **Applications**, then launch it there. TinyASR transcription is bundled.
+2. Choose **Tải và cài đặt** to download Qwen and Trúc Ly. Allow about 3.2 GB of downloads and 5 GB of free space. No Terminal, Homebrew, system Python or subscription is required. The app checks both engines before activation.
+3. Choose **Dừng cài đặt** to stop and **Thử lại** to retry. **Để sau** skips setup and keeps transcription available. Use **Cài trên máy** to return to the installer.
 
-```sh
-brew install llama.cpp python@3.12 uv
-zsh "/Volumes/TinyMeet 2.0.0/Local AI/install-offline.zsh"
-```
+The [installer](native/setup/main.blood) verifies SHA-256 hashes of [assets](assets/offline.json) from GitHub and Hugging Face and [wheels](assets/voice-requirements.txt) from PyPI. It stores private runtimes in `~/Library/Application Support/TinyMeet Blood/LocalAI/v1` and sends no meeting content. Complete 2.0.0 installations remain supported.
 
 > [!IMPORTANT]
-> This ad hoc signed build lacks Developer ID signing and notarization. macOS may block the downloaded app. See [Apple's safety guide](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. Live dual-track capture was tested on macOS 27.2.1. The deployment target is macOS 15. Narration also depends on the installed Homebrew Python library.
+> This ad hoc signed build lacks Apple notarization. macOS may block downloaded applications. Read [Apple's safety guidance](https://support.apple.com/en-us/102445) and keep Gatekeeper enabled.
 
 ### Optional source build
 
@@ -47,15 +50,7 @@ zsh build.zsh
 
 The build verifies the downloaded Blood 0.0.28 compiler, resolves locked packages, runs tests, signs the bundle ad hoc and installs it at `~/Applications/TinyMeet Blood.app`. The CLI can transcribe with `--local-only`. AVFoundation handles common media types. Install FFmpeg separately for additional containers.
 
-For local summaries and speech synthesis, install the remaining dependencies. Allow about 3.1 GiB for the models and Python environment, plus space for downloads and recordings.
-
-```sh
-brew install llama.cpp uv
-zsh install-offline.zsh
-open "$HOME/Applications/TinyMeet Blood.app"
-```
-
-The installer uses `~/Library/Application Support/TinyMeet Blood`, verifies the Qwen checksum and pins the VieNeu and MOSS revisions. No background model server is required.
+Launch the app and select **Tải và cài đặt** to install the optional local models.
 
 ## Workflow
 
@@ -183,7 +178,7 @@ After verifying capture and playback, run `zsh packaging/dmg.zsh "$HOME/Applicat
 
 - **Capture denied after rebuilding.** Quit the app and recheck both permissions for the newly signed build. macOS may require granting them again.
 - **No transcript.** Check the first audio stream and whether the file contains intelligible speech. Try WAV or M4A.
-- **No summary or narration.** Verify `/opt/homebrew/bin/llama-completion`, rerun the model installer and retry analysis. Check the app menu and audio output device.
+- **No summary or narration.** Choose **Cài trên máy** if setup is incomplete, then retry analysis. Check the app menu and audio output device.
 - **Build target already exists.** Build to a new path with `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. Quit the old version before replacing the bundle at the original installation path.
 - **Uninstall.** Move the app, CLI launcher and model folder to Trash. Keep your meeting folders if you still need them.
 

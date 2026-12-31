@@ -5,7 +5,13 @@ priv struct Obj { priv raw:u64 }
 @derive(Copy) @repr(C)
 priv struct Frame { x:f64=0.0,y:f64=0.0,w:f64,h:f64 }
 
+@derive(Copy) @repr(C)
+priv struct Point {x:f64,y:f64}
 priv extern service Mac {
+    @objc_class("NSEvent") fn events()->Obj
+    @objc("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:")
+    fn wake(c:Obj,kind:u64,move point:Point,flags:u64,time:f64,window:i64,ctx:u64,subtype:i16,first:i64,second:i64)->Obj
+    @objc("postEvent:atStart:") fn post(app:Obj,event:Obj,first:bool)
     fn pool()->u64 = "objc_autoreleasePoolPush"
     fn drain(p:u64) = "objc_autoreleasePoolPop"
     fn mask(mode:u16)->u16 = "umask"
@@ -149,7 +155,12 @@ pub fn clicked(d:u64,sel:u64,_item:u64) {
 }
 @c_fn("tm_close")
 pub fn can_close(d:u64,_sel:u64,_win:u64)->bool {
-    provide {Mac} {Mac.lookup(Obj{raw:d},Mac.sel(c"tmBusy"))==0}
+    provide {Mac} {
+        let delegate=Obj{raw:d}
+        if Mac.lookup(delegate,Mac.sel(c"tmBusy"))!=0 {return false}
+        Mac.add(queue(delegate),ns("quit"))
+        true
+    }
 }
 @c_fn("tm_quit")
 pub fn quit(d:u64,_sel:u64,_app:u64)->u64 {

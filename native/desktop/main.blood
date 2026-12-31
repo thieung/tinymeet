@@ -41,6 +41,11 @@ priv fn work(mut s:State,operation:str,path:str) needs {Mac,std.sys.Fs} {
     stop_speech(mut s)
     close_review(mut s)
     let args:Vec<str> = [s.res.clone(),operation.clone(),path.clone(),"--provider",s.ui.provider.clone(),"--model",s.ui.model.clone()]
+    let only=s.ui.provider=="qwen" && !s.ui.qwen
+    if only {
+        if operation=="analyze" {s.ui.onboard=true;return}
+        args=[s.res.clone(),operation.clone(),path.clone(),"--local-only"]
+    }
     if operation!="analyze" {
         s.current=""
         s.ui.retry=false
@@ -53,10 +58,11 @@ priv fn work(mut s:State,operation:str,path:str) needs {Mac,std.sys.Fs} {
     s.job=launch("${s.res}/tinymeet",args,"${s.dir}/result")
     if s.job.is_none() {s.ui.phase="idle";s.ui.message="Không khởi động được TinyMeet.";return}
     s.ui.phase="working"
-    s.ui.message=if operation=="analyze" {"Đang tổng hợp lại với ${s.ui.model}…"} else {"Đang chép lời và tổng hợp với ${s.ui.model}…"}
+    s.ui.message=if only {"Đang chép lời trên máy…"} else if operation=="analyze" {"Đang tổng hợp lại với ${s.ui.model}…"} else {"Đang chép lời và tổng hợp với ${s.ui.model}…"}
 }
 priv fn tick_job(mut s:State) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let .Some(p)=s.job else {return}
+    if installing(s) {tick_setup(mut s,p);return}
     let capture=s.ui.phase!="working"
     if Mac.running(p) {
         if capture && std.sys.Clock.now()-s.last>=200000000 {
@@ -114,7 +120,7 @@ priv fn begin(mut s:State) needs {Mac,std.sys.Fs,std.sys.Clock,std.sys.Process} 
 }
 priv fn action(mut s:State,body:Obj) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     let name=get(body,"action")
-    if name=="ready" {return}
+    if name=="ready" || setup_action(mut s,name) {return}
     if name=="stop" && s.ui.phase=="recording" {
         std.sys.Fs.write_atomic("${s.dir}/stop","1") catch {std.sys.IoError {}=>{s.ui.message="Không ghi được yêu cầu dừng.";return}}
         s.ui.phase="stopping"
@@ -158,6 +164,7 @@ priv fn number(body:Obj,key:str)->Option<u64> needs {Mac} {
 priv fn handle(mut s:State,msg:Obj) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
     if Mac.kind(msg,Mac.strings()) {
         let label=text(msg)
+        if label=="quit" && installing(s) {s.quitAfterSetup=true;cancel_setup(mut s)}
         if label=="quit" && s.ui.phase=="idle" {s.quit=true}
         if label=="voice" {
             s.autoRead=!s.autoRead
@@ -212,6 +219,10 @@ priv fn run(res:str,smoke:bool,fixture:str="")->u8 needs {Mac,std.sys.Fs,std.sys
     s.project=get(prefs,"project")
     if Mac.get(prefs,ns("trucLy")) is .Some(v) {s.autoRead=Mac.boolean(v)}
     if !smoke && !choose(mut s,"qwen","") {return 5u8}
+    if !smoke {
+        detect(mut s)
+        s.ui.onboard=(!s.ui.qwen || !s.ui.voice) && read("$home/Library/Application Support/TinyMeet Blood/skip-setup")!="1"
+    }
     load_page(s.main,html)
     s.testing=smoke
     let session=Session{state:move s,check:Check{fixture:fixture.clone(),start:std.sys.Clock.now()}}
@@ -253,6 +264,8 @@ pub fn tick(_d:u64,_sel:u64,raw:u64) {
             session.code=code
             Mac.invalidate(timer)
             Mac.stopApp(app,0)
+            // AppKit only leaves run() after dispatching an event. A timer alone can leave it asleep.
+            Mac.post(app,Mac.wake(Mac.events(),15,Point{x:0.0,y:0.0},0,0.0,0,0,0,0,0),true)
         }
         std.hot.box_put(key,move session)
     }
@@ -261,7 +274,6 @@ priv fn step(mut s:State,mut session:Check)->u8 needs {Mac,std.sys.Fs,std.sys.Pr
     let smoke=s.testing
     let fixture=session.fixture.clone()
     let q=queue(s.delegate)
-    if !smoke && !Mac.visible(s.main.win) && !Mac.mini(s.main.win) && s.ui.phase=="idle" {return 0u8}
     if s.review is .Some(w) {
         if !smoke && !Mac.visible(w.win) && !Mac.mini(w.win) {close_review(mut s)}
     }

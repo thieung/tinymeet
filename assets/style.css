@@ -59,3 +59,25 @@ details .line{border:0;padding:6px 0 4px 16px}
 @media(max-width:540px){main{padding:20px}h1{font-size:25px}.hint{font-size:13px}}
 
 .pick{font-size:12px;overflow-wrap:anywhere}.pick input{max-width:54%}#status{white-space:pre-line}.desktop .actions{gap:6px}.desktop .actions button{padding:9px 11px}
+
+#onboard:not(.loaded),#onboard:not(.loaded)+#workspace{visibility:hidden}
+#onboard h1{margin:32px 0 9px}
+#onboard .intro{margin:0 0 22px;color:var(--muted);font-size:16px}
+.components{border-block:1px solid var(--edge);margin:0 0 19px}
+.component{display:grid;grid-template-columns:40px 1fr auto;gap:14px;align-items:center;padding:15px 0}
+.component+.component{border-top:1px solid var(--edge)}
+.component p{margin:1px 0 0;font-size:14px;color:var(--muted)}
+.component strong{font-size:16px}
+.component small{font-weight:560;font-variant-numeric:tabular-nums}
+.component:first-child small{color:var(--accent)}
+.glyph{display:grid;place-items:center;height:40px;border-radius:12px;background:var(--tint);color:var(--accent);font-size:19px;font-weight:680}
+#onboard .actions{margin:22px 0 10px;gap:14px}
+#onboard button{font-size:15px;padding:12px 20px}
+#installProgress{display:flex;align-items:center;gap:14px}
+#downloadBar{width:100%;height:16px}
+#percent{font-variant-numeric:tabular-nums;color:var(--accent)}
+#noticeSetup{font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#noticeSetup:empty{display:none}
+#offlineBanner{justify-content:space-between;background:var(--tint);border-radius:12px;padding:8px 12px;margin-bottom:15px}
+#offlineBanner small{color:var(--ink)}
+#openSetup{color:var(--accent);padding:5px 9px;border-color:var(--accent);white-space:nowrap}

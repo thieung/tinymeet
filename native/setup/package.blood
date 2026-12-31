@@ -1,0 +1,7 @@
+Package {
+    name: "setup"
+    entry: "setup.main"
+    src: "."
+    caps: [.Fs,.Process,.Env,.Clock,.Stdio]
+    test_caps: []
+}

@@ -1,0 +1,183 @@
+namespace setup
+
+@derive(std.Json)
+priv struct Asset {path:str,url:str,bytes:u64,sha256:str}
+@derive(std.Json)
+priv struct Progress {label:str,percent:u64}
+priv struct Job {home:str,res:str,control:str,root:str,stage:str}
+
+priv fn exists(path:str)->bool needs {std.sys.Fs} {
+    std.sys.Fs.exists(path) catch {std.sys.IoError {}=>false}
+}
+priv fn size(path:str)->u64 needs {std.sys.Fs} {
+    let info=std.sys.Fs.stat(path) catch {std.sys.IoError {}=>return 0}
+    if info.kind==.File {info.len} else {0}
+}
+priv fn cancelled(job:Job)->bool needs {std.sys.Fs} {
+    !exists(job.control) || exists("${job.control}/cancel")
+}
+priv fn progress(job:Job,label:str,percent:u64) needs {std.sys.Fs} {
+    let p=Progress{label:label.clone(),percent}
+    std.sys.Fs.write_atomic("${job.control}/progress.json",std.json.encode(p)) catch {std.sys.IoError {}=>return}
+}
+priv fn command(job:Job,exe:str,args:Vec<str>)->std.sys.Command {
+    let c=std.sys.command(exe)
+    c.args=args.clone()
+    c.cwd=job.stage.clone()
+    c.env=.Some(["HOME=${job.home}","TMPDIR=${job.control}","PATH=/usr/bin:/bin","LANG=en_US.UTF-8",
+        "PIP_CONFIG_FILE=/dev/null","HF_HOME=${job.stage}/hf","HF_HUB_OFFLINE=1","HF_HUB_DISABLE_TELEMETRY=1","TOKENIZERS_PARALLELISM=false"])
+    move c
+}
+priv fn run(job:Job,exe:str,args:Vec<str>,timeout:u64,download:str="",done:u64=0,total:u64=1,label:str="")->bool needs {std.sys.Process,std.sys.Clock,std.sys.Fs} {
+    if cancelled(job) {return false}
+    let cmd=command(job,exe,args)
+    let opts=std.sys.SpawnOptions{stdin:.Null,stdout:.Null,stderr:.Null,own_group:true,reset_sigpipe:true}
+    let child=std.sys.spawn_io(cmd,opts) catch {std.sys.IoError {}=>return false}
+    let start=std.sys.Clock.now()
+    let last:u64=0
+    loop {
+        if cancelled(job) || std.sys.Clock.now()-start>timeout*1000000000 {
+            std.sys.IoChild.abort(move child)
+            return false
+        }
+        let state=child.try_wait() catch {std.sys.IoError {}=>{
+            std.sys.IoChild.abort(move child)
+            return false
+        }}
+        if state.is_some() {break}
+        if !download.is_empty() && std.sys.Clock.now()-last>=400000000 {
+            last=std.sys.Clock.now()
+            let n=std.num.min(total,done+size(download))
+            progress(job,"$label · ${n/1000000} / ${total/1000000} MB",n*84/total)
+        }
+        std.sys.Clock.sleep(std.time.millis(120))
+    }
+    let status=std.sys.IoChild.close_exit(move child) catch {std.sys.IoError {}=>return false}
+    match status { .Code(0)=>true, _=>false }
+}
+priv fn valid(job:Job,file:str,item:Asset)->bool needs {std.sys.Fs,std.sys.Process} {
+    if size(file)!=item.bytes {return false}
+    let cmd=command(job,"/usr/bin/shasum",["-a","256",file.clone()])
+    cmd.timeout_ns=180000000000
+    let out=std.sys.Process.run(cmd) catch {_=>return false}
+    out.stdout.starts_with("${item.sha256} ")
+}
+priv fn safe_item(a:Asset)->bool {
+    if a.path.is_empty() || a.path.starts_with("/") || a.path.contains("..") || a.bytes==0 || a.sha256.len()!=64 {return false}
+    if a.path=="python.tar.gz" {return a.url.starts_with("https://github.com/astral-sh/python-build-standalone/releases/download/")}
+    if a.path=="llama.tar.gz" {return a.url.starts_with("https://github.com/ggml-org/llama.cpp/releases/download/")}
+    (a.path.starts_with("hf/hub/models--") || a.path=="qwen.gguf") && a.url.starts_with("https://huggingface.co/")
+}
+priv fn fetch(job:Job,item:Asset,done:u64,total:u64)->u8 needs {std.sys.Fs,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let path="${job.stage}/${item.path}"
+    let parent=std.path.parent(path) catch {std.NotFound {}=>return 2u8}
+    std.sys.Fs.make_dir_all(parent)?
+    let label=if item.path=="qwen.gguf" {"Đang tải Qwen"} else if item.path.ends_with(".gz") {"Đang tải bộ chạy"} else {"Đang tải giọng Trúc Ly"}
+    if size(path)==item.bytes {
+        progress(job,"Đang kiểm tra tệp đã có",done*84/total)
+        if valid(job,path,item) {return 0u8}
+    }
+    if exists(path) {std.sys.Fs.remove(path)?}
+    let old="${job.root}/v1/${item.path}"
+    if valid(job,old,item) && run(job,"/bin/ln",[old.clone(),path.clone()],10) {return 0u8}
+    let source="${job.home}/Library/Application Support/TinyMeet Blood/${item.path}"
+    let legacy=std.sys.Fs.resolve(source) catch {std.sys.IoError {}=>source.clone()}
+    if valid(job,legacy,item) && run(job,"/bin/cp",["-cL",legacy.clone(),path.clone()],90) && valid(job,path,item) {return 0u8}
+    let part="$path.part"
+    if size(part)>=item.bytes && !valid(job,part,item) {std.sys.Fs.remove(part)?}
+    for attempt in 0..2 {
+        if cancelled(job) {return 9u8}
+        let resume=size(part)>0
+        if size(part)<item.bytes {
+            let args:Vec<str> = ["-q","--proto","=https","--proto-redir","=https","-fsSL","--retry","2","--connect-timeout","20",
+                "--speed-time","60","--speed-limit","1000","--max-filesize","${item.bytes}","--output",part.clone()]
+            if resume {args.push("--continue-at");args.push("-")}
+            args.push(item.url.clone())
+            if !run(job,"/usr/bin/curl",args,7200,part,done,total,label) {
+                if resume && attempt==0 && !cancelled(job) {std.sys.Fs.remove(part)?;continue}
+                return 3u8
+            }
+        }
+        progress(job,"Đang kiểm tra tệp đã tải",(done+item.bytes)*84/total)
+        if valid(job,part,item) {
+            std.sys.Fs.rename(part,path)?
+            return 0u8
+        }
+        std.sys.Fs.remove(part)?
+    }
+    4u8
+}
+priv fn install(job:Job,assets:Vec<Asset>)->u8 needs {std.sys.Fs,std.sys.Process,std.sys.Clock} fails {std.sys.IoError} {
+    let dir=job.stage.clone()
+    std.sys.Fs.make_dir_all(dir)?
+    let total:u64=0
+    for a in assets {if !safe_item(a) {return 2u8};total+=a.bytes}
+    if total==0 {return 2u8}
+    let done:u64=0
+    for a in assets {
+        if cancelled(job) {return 9u8}
+        let code=fetch(job,a,done,total)?
+        if code!=0 {return code}
+        done+=a.bytes
+        if a.path.starts_with("hf/") {
+            let fields=a.path.split("/")
+            if fields.len()<6 || fields[3]!="snapshots" {return 2u8}
+            let refs="$dir/hf/hub/${fields[2]}/refs"
+            std.sys.Fs.make_dir_all(refs)?
+            std.sys.Fs.write_atomic("$refs/main",fields[4])?
+        }
+    }
+    progress(job,"Đang giải nén bộ chạy riêng của TinyMeet",85)
+    for path in ["$dir/python","$dir/llama-b13852"] {
+        if exists(path) {std.sys.Fs.remove_tree(path)?}
+    }
+    for archive in ["python.tar.gz","llama.tar.gz"] {
+        if !run(job,"/usr/bin/tar",["-xzf",archive.clone(),"-C",dir.clone()],120) {return 5u8}
+    }
+    let py="$dir/python/bin/python3.12"
+    progress(job,"Đang cài thư viện giọng đọc",89)
+    if !run(job,py,["-I","-B","-m","pip","--isolated","install","--no-input","--no-cache-dir","--no-compile",
+        "--only-binary=:all:","--no-deps","--disable-pip-version-check","--require-hashes","-r","${job.res}/voice-requirements.txt"],1200) {return 6u8}
+    let voice="$dir/tm-voice"
+    if exists(voice) {std.sys.Fs.remove(voice)?}
+    if !run(job,"/bin/cp",["${job.res}/tm-voice-portable",voice.clone()],15) {return 5u8}
+    progress(job,"Đang thử Qwen trên máy",94)
+    let policy="(version 1)(allow default)(deny network*)"
+    if !run(job,"/usr/bin/sandbox-exec",["-p",policy.clone(),"$dir/llama-b13852/llama-completion","-m","$dir/qwen.gguf",
+        "--offline","--no-conversation","--no-warmup","--simple-io","--no-display-prompt","--log-colors","off","-c","2048","-n","1","-p","Xin chào"],150) {return 7u8}
+    progress(job,"Đang thử giọng Trúc Ly trên máy",97)
+    std.sys.Fs.write_atomic("${job.control}/script.json","[\"Xin chào, đây là giọng Trúc Ly.\"]")?
+    if !run(job,"/usr/bin/sandbox-exec",["-p",policy.clone(),voice.clone(),py.clone(),job.control.clone()],180) || size("${job.control}/0.wav")<4800 {return 8u8}
+    if cancelled(job) {return 9u8}
+    std.sys.Fs.write_atomic("$dir/ready","1")?
+    if cancelled(job) {return 9u8}
+    let target="${job.root}/v1"
+    let backup="${job.root}/previous-${std.sys.Clock.now()}"
+    let replaced=exists(target)
+    if replaced {std.sys.Fs.rename(target,backup)?}
+    std.sys.Fs.rename(dir,target) catch {std.sys.IoError {}=>{
+        if replaced {std.sys.Fs.rename(backup,target)?}
+        return 10u8
+    }}
+    progress(job,"Qwen và Trúc Ly đã sẵn sàng",100)
+    0u8
+}
+pub fn main()->u8 {
+    provide {std.sys.Host} {
+        let args=std.os.args()
+        if args.len()!=1 {return 2u8}
+        let .Some(home)=std.sys.Env.var("HOME") else {return 2u8}
+        let exe=std.sys.Process.self_path() catch {_=>return 2u8}
+        let res=std.path.parent(exe) catch {_=>return 2u8}
+        let root="$home/Library/Application Support/TinyMeet Blood/LocalAI"
+        let job=Job{home:home.clone(),res:res.clone(),control:args[0].clone(),root:root.clone(),stage:"$root/preparing"}
+        let raw=std.sys.Fs.read_text("$res/offline.json") catch {_=>return 2u8}
+        let assets:Vec<Asset> = std.json.decode(raw) catch {_=>return 2u8}
+        std.sys.Fs.make_dir_all(root) catch {_=>return 10u8}
+        let lock=std.sys.Fs.open("$root/install.lock",.ReadWriteCreateNoFollow) catch {_=>return 10u8}
+        defer {std.sys.Fs.close(move lock) catch {_=>()}}
+        std.sys.Fs.lock(lock,.ExclusiveNonBlocking) catch {_=>return 11u8}
+        let result=install(job,assets) catch {_=>10u8}
+        if cancelled(job) {9u8} else {result}
+    }
+}

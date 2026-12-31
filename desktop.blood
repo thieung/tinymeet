@@ -8,59 +8,68 @@ priv fn desktop(css:str,js:str)->str {
         style(mut v,css)
         v.main(class:"desktop") {v =>
             site_mark(mut v,"Tiếng Việt   ·   TinyASR")
+            onboard(mut v)
             v.div {v =>
-                v.attr("id","setup")
-                v.h1 {v=>v.text("Ghi lại cuộc họp")}
-                v.div(class:"row") {v=>
-                    v.el("strong") {v=>v.text("Project")}
-                    button(mut v,"project","Chọn thư mục")
-                    button(mut v,"clear","Bỏ chọn","quiet")
-                }
-                v.p(class:"hint") {v=>v.text("Tự lấy thuật ngữ từ tài liệu trong project.")}
-                v.el("label") {v=>
-                    v.text("Tên và thuật ngữ bổ sung")
-                    v.el("input") {v=>v.attr("id","terms");v.attr("placeholder","Ví dụ: Nam, Lan, AgentKit");v.attr("maxlength","900")}
-                }
-                v.div(class:"models") {v=>
-                    v.el("label") {v=>
-                        v.text("Tổng hợp bằng")
-                        v.el("select") {v=>v.attr("id","provider")}
+                v.attr("id","workspace")
+                v.div {v =>
+                    v.attr("id","setup")
+                    v.h1 {v=>v.text("Ghi lại cuộc họp")}
+                    v.div(class:"row") {v=>
+                        v.attr("id","offlineBanner")
+                        v.el("small") {v=>v.attr("id","offlineHint")}
+                        button(mut v,"openSetup","Cài trên máy")
                     }
-                    v.el("label") {v=>
-                        v.text("Model")
-                        v.el("select") {v=>v.attr("id","model")}
+                    v.div(class:"row") {v=>
+                        v.el("strong") {v=>v.text("Project")}
+                        button(mut v,"project","Chọn thư mục")
+                        button(mut v,"clear","Bỏ chọn","quiet")
                     }
+                    v.p(class:"hint") {v=>v.text("Tự lấy thuật ngữ từ tài liệu trong project.")}
+                    v.el("label") {v=>
+                        v.text("Tên và thuật ngữ bổ sung")
+                        v.el("input") {v=>v.attr("id","terms");v.attr("placeholder","Ví dụ: Nam, Lan, AgentKit");v.attr("maxlength","900")}
+                    }
+                    v.div(class:"models") {v=>
+                        v.el("label") {v=>
+                            v.text("Tổng hợp bằng")
+                            v.el("select") {v=>v.attr("id","provider")}
+                        }
+                        v.el("label") {v=>
+                            v.text("Model")
+                            v.el("select") {v=>v.attr("id","model")}
+                        }
+                    }
+                    v.p(class:"hint") {v=>v.attr("id","privacy");v.attr("aria-live","polite")}
+                    v.div(class:"actions") {v=>
+                        button(mut v,"record","●  Bắt đầu thu","primary")
+                        button(mut v,"choose","Nhập file")
+                    }
+                    v.p(class:"hint") {v=>v.text("Chỉ thu khi mọi người đồng ý. Dùng tai nghe để giảm tiếng vọng từ loa vào mic.")}
                 }
-                v.p(class:"hint") {v=>v.attr("id","privacy");v.attr("aria-live","polite")}
+                v.div(class:"hide") {v=>
+                    v.attr("id","live")
+                    v.h1 {v=>v.text("Đang thu")}
+                    v.div {v=>v.attr("id","timer");v.text("00:00")}
+                    for label in ["Mic","Hệ thống"] {
+                        v.el("label",class:"meter") {v=>
+                            v.text(label)
+                            v.el("progress") {v=>v.attr("id",if label=="Mic" {"mic"} else {"system"});v.attr("max","1");v.attr("value","0")}
+                        }
+                    }
+                    button(mut v,"stop","Dừng và tạo biên bản","stop")
+                }
                 v.div(class:"actions") {v=>
-                    button(mut v,"record","●  Bắt đầu thu","primary")
-                    button(mut v,"choose","Nhập file")
+                    v.attr("id","voiceControls")
+                    button(mut v,"speak","Nghe tóm tắt và đầu việc")
+                    button(mut v,"silence","Dừng đọc")
                 }
-                v.p(class:"hint") {v=>v.text("Chỉ thu khi mọi người đồng ý. Dùng tai nghe để giảm tiếng vọng từ loa vào mic.")}
-            }
-            v.div(class:"hide") {v=>
-                v.attr("id","live")
-                v.h1 {v=>v.text("Đang thu")}
-                v.div {v=>v.attr("id","timer");v.text("00:00")}
-                for label in ["Mic","Hệ thống"] {
-                    v.el("label",class:"meter") {v=>
-                        v.text(label)
-                        v.el("progress") {v=>v.attr("id",if label=="Mic" {"mic"} else {"system"});v.attr("max","1");v.attr("value","0")}
-                    }
+                v.p {v=>v.attr("id","status");v.attr("role","status")}
+                v.div(class:"actions") {v=>
+                    button(mut v,"review","Nghe lại","primary")
+                    button(mut v,"retry","Phân tích lại")
+                    button(mut v,"history","Mở biên bản","quiet")
+                    button(mut v,"folder","Mở thư mục","quiet")
                 }
-                button(mut v,"stop","Dừng và tạo biên bản","stop")
-            }
-            v.div(class:"actions") {v=>
-                v.attr("id","voiceControls")
-                button(mut v,"speak","Nghe tóm tắt và đầu việc")
-                button(mut v,"silence","Dừng đọc")
-            }
-            v.p {v=>v.attr("id","status");v.attr("role","status")}
-            v.div(class:"actions") {v=>
-                button(mut v,"review","Nghe lại","primary")
-                button(mut v,"retry","Phân tích lại")
-                button(mut v,"history","Mở biên bản","quiet")
-                button(mut v,"folder","Mở thư mục","quiet")
             }
         }
         script(mut v,js)

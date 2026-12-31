@@ -60,10 +60,16 @@ function build_native {
 build_native asr "$r/recognize"
 build_native media "$r/tm-media"
 build_native voice "$r/tm-voice"
+# A second launcher loads the private, relocatable CPython downloaded by the app.
+cp "$r/tm-voice" "$r/tm-voice-portable"
+install_name_tool -change /opt/homebrew/opt/python@3.12/Frameworks/Python.framework/Versions/3.12/Python \
+  '@loader_path/python/lib/libpython3.12.dylib' "$r/tm-voice-portable"
+otool -L "$r/tm-voice-portable" | grep -F '@loader_path/python/lib/libpython3.12.dylib'
+build_native setup "$r/tm-setup"
 build_native capture "$r/tm-capture"
 build_native desktop "$app/Contents/MacOS/TinyMeet Blood"
 cp "$asr_dir"/{vi.tzf,silero_vad.onnx} "$r/"
-for f in "$r"/{tm-capture,tm-media,tm-voice,recognize,tinymeet} "$app"; do codesign -f -s - "$f"; done
+for f in "$r"/{tm-capture,tm-media,tm-voice,tm-voice-portable,tm-setup,recognize,tinymeet} "$app"; do codesign -f -s - "$f"; done
 codesign --verify --deep --strict "$app"
 node tests/test_bridge.js "$app/Contents/MacOS/TinyMeet Blood"
 TINYMEET_TEST_RES="$r" python3 -B -m unittest discover -s tests

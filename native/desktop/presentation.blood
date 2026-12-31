@@ -4,7 +4,7 @@ namespace desktop
 @derive(std.Json)
 priv struct Presentation {
     provider:str,model:str,providers:Vec<Vec<str>>,models:Vec<Vec<str>>,
-    labels:Vec<Vec<str>>,hidden:Vec<str>,terms:str,remote:bool,recording:bool
+    labels:Vec<Vec<str>>,hidden:Vec<str>,terms:str,remote:bool,recording:bool,percent:u64
 }
 priv fn label(id:str)->str {
     if id=="Qwen3-4B" {return "Qwen3 4B"}
@@ -31,6 +31,15 @@ priv fn present(ui:View)->Presentation {
             if remote {privacy="Gửi lời thoại cho ${p.name} qua CLI đăng nhập bằng tài khoản. Audio ở lại trên máy."}
         }
     }
+    let busy=ui.phase=="installing" || ui.phase=="cancelling"
+    hidden.push(if ui.onboard {"workspace"} else {"onboard"})
+    if ui.qwen && ui.voice || ui.reading {hidden.push("offlineBanner")}
+    if !ui.qwen && !remote {privacy="Chép lời trên máy. Cài Qwen để tự động tổng hợp."}
+    if !ui.voice && ui.qwen && !remote {privacy="Chép lời và tổng hợp trên máy. Cài Trúc Ly để nghe biên bản."}
+    if busy {
+        for id in ["downloadInfo","install","later","skipHint"] {hidden.push(id.clone())}
+    } else {hidden.push("installProgress")}
+    if ui.phase!="installing" {hidden.push("cancelSetup")}
     if ui.phase!="idle" {hidden.push("setup");hidden.push("folder");hidden.push("history")}
     if ui.project.is_empty() {hidden.push("clear")}
     if !ui.canSpeak || ui.reading {hidden.push("speak")}
@@ -39,9 +48,13 @@ priv fn present(ui:View)->Presentation {
     if !ui.ready {hidden.push("review")}
     if !ui.ready || ui.reading {hidden.push("retry")}
     let retry=if ui.retry {"Tổng hợp với "} else {"Tổng hợp lại với "}
-    let labels:Vec<Vec<str>> = [["status",ui.message.clone()],["privacy",move privacy],
+    if !ui.qwen && !remote {retry="Cài "}
+    let install=if ui.notice.is_empty() {"Tải và cài đặt"} else {"Thử lại"}
+    let hint=if ui.voice {"Cài Qwen để tổng hợp"} else if ui.qwen {"Cài giọng Trúc Ly"} else {"Qwen và Trúc Ly chưa được cài"}
+    let labels:Vec<Vec<str>> = [["noticeSetup",ui.notice.clone()],["install",move install],
+        ["percent","${ui.percent}%"],["offlineHint",move hint],["status",ui.message.clone()],["privacy",move privacy],
         ["project",if ui.project=="" {"Chọn thư mục"} else {ui.project.clone()}],
         ["retry","$retry${label(ui.model)}"]]
     Presentation{provider:ui.provider.clone(),model:ui.model.clone(),providers:move providers,models:move models,
-        labels:move labels,hidden:move hidden,terms:ui.terms.clone(),remote,recording:ui.phase=="recording"}
+        labels:move labels,hidden:move hidden,terms:ui.terms.clone(),remote,recording:ui.phase=="recording",percent:ui.percent}
 }

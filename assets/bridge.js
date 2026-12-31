@@ -23,9 +23,11 @@ function show(s){
  for(const id of s.hidden)byId(id).hidden=true;
  hidden=s.hidden;
  for(const [id,text] of s.labels)byId(id).textContent=text;
+ byId("downloadBar").value=s.percent;
  byId("terms").value=s.terms;
  byId("privacy").classList.toggle("remote",s.remote);
  byId("live").classList.toggle("hide",!s.recording);
+ byId("onboard").classList.toggle("loaded",true);
 }
 function meter(m,s,clock){
  byId("mic").value=m;byId("system").value=s;byId("timer").textContent=clock;

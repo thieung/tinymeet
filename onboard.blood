@@ -1,0 +1,40 @@
+namespace tinymeet
+
+priv fn component(mut v:web.View<()>,glyph:str,title:str,detail:str,size:str) {
+    v.div(class:"component") {v=>
+        v.el("span",class:"glyph") {v=>v.attr("aria-hidden","true");v.text(glyph)}
+        v.div {v=>
+            v.el("strong") {v=>v.text(title)}
+            v.p {v=>v.text(detail)}
+        }
+        v.el("small") {v=>v.text(size)}
+    }
+}
+priv fn onboard(mut v:web.View<()>) {
+    v.section {v=>
+        v.attr("id","onboard")
+        v.h1 {v=>v.text("Cài trợ lý cuộc họp")}
+        v.p(class:"intro") {v=>v.text("Tóm tắt và đọc đầu việc miễn phí trên Mac, không cần tài khoản.")}
+        v.div(class:"components") {v=>
+            component(mut v,"✓","TinyASR","Chép lời tiếng Việt","Có sẵn")
+            component(mut v,"Q","Qwen 3 · 4B","Tóm tắt, tìm quyết định và đầu việc","2,50 GB")
+            component(mut v,"ı❙ı","Trúc Ly · VieNeu","Đọc tóm tắt và từng đầu việc","0,61 GB")
+        }
+        v.p(class:"hint") {v=>
+            v.attr("id","downloadInfo")
+            v.text("Cần tải khoảng 3,2 GB. Nên có 5 GB trống trên máy. Sau khi cài, bạn có thể dùng cả ba tính năng mà không cần mạng.")
+        }
+        v.div {v=>
+            v.attr("id","installProgress")
+            v.el("progress") {v=>v.attr("id","downloadBar");v.attr("max","100");v.attr("aria-label","Tiến độ cài đặt")}
+            v.el("strong") {v=>v.attr("id","percent")}
+        }
+        v.p {v=>v.attr("id","noticeSetup");v.attr("role","status")}
+        v.div(class:"actions") {v=>
+            button(mut v,"install","Tải và cài đặt","primary")
+            button(mut v,"later","Để sau","quiet")
+            button(mut v,"cancelSetup","Dừng cài đặt")
+        }
+        v.p(class:"hint") {v=>v.attr("id","skipHint");v.text("Bạn vẫn có thể thu và chép lời nếu chọn để sau.")}
+    }
+}

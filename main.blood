@@ -94,6 +94,10 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
         let _=output("/usr/bin/open",["$res/../.."])
         return 0u8
     }
+    if cmd=="runtime" {
+        std.sys.Stdio.write_out(std.json.encode(runtime(res,home)))?
+        return 0u8
+    }
     if cmd=="models" {
         std.sys.Stdio.write_out(load("$res/providers.json"))?
         return 0u8

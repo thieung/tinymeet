@@ -1,0 +1,92 @@
+namespace desktop
+
+@derive(std.Json)
+priv struct Runtime { qwen:bool=false, voice:bool=false, managed:bool=false }
+@derive(std.Json)
+priv struct Progress {label:str,percent:u64}
+
+priv fn detect(mut s:State) needs {std.sys.Process} {
+    let result:Runtime=std.json.decode(core(s.res,["runtime"])) catch {std.json.Bad {}=>Runtime{}}
+    s.ui.qwen=result.qwen
+    s.ui.voice=result.voice
+    s.managed=result.managed
+}
+priv fn installing(s:State)->bool {s.ui.phase=="installing" || s.ui.phase=="cancelling"}
+priv fn setup_error(code:i32)->str {
+    match code {
+        2=>"Thiếu thông tin cài đặt. Hãy tải lại ứng dụng."
+        3=>"Chưa tải xong. Kiểm tra kết nối mạng và dung lượng trống, rồi thử lại."
+        4=>"Tệp tải về không khớp mã kiểm tra. TinyMeet đã loại bỏ tệp lỗi."
+        5=>"Không thể giải nén. Kiểm tra dung lượng trống và quyền ghi."
+        6=>"Không cài được thư viện giọng đọc. Kiểm tra kết nối tới PyPI rồi thử lại."
+        7=>"Qwen chưa chạy được. Đóng bớt ứng dụng để giải phóng bộ nhớ rồi thử lại."
+        8=>"Không tạo được giọng Trúc Ly. Thử lại để kiểm tra bộ cài."
+        9=>"Đã dừng. Các tệp đã tải được giữ lại để tiếp tục."
+        10=>"Không ghi được dữ liệu. Kiểm tra dung lượng và quyền ghi trên máy."
+        11=>"Một cửa sổ TinyMeet khác đang cài đặt. Hãy đợi rồi thử lại."
+        _=>"Cài đặt bị gián đoạn. Hãy thử lại."
+    }
+}
+priv fn start_setup(mut s:State) needs {Mac,std.sys.Fs} {
+    if s.job.is_some() || s.ui.phase!="idle" || !s.ui.onboard {return}
+    let control="${s.dir}/installer"
+    if std.sys.Fs.exists(control) catch {_=>false} {
+        std.sys.Fs.remove_tree(control) catch {_=>{s.ui.notice=setup_error(10);return}}
+    }
+    std.sys.Fs.create_dir_mode(control,448) catch {_=>{s.ui.notice=setup_error(10);return}}
+    s.job=launch("${s.res}/tm-setup",[control.clone()],"")
+    if s.job.is_none() {s.ui.notice=setup_error(2);return}
+    s.ui.phase="installing"
+    s.ui.notice="Đang chuẩn bị tải…"
+    s.ui.percent=0
+    s.last=0
+}
+priv fn cancel_setup(mut s:State) needs {std.sys.Fs} {
+    if s.ui.phase!="installing" {return}
+    std.sys.Fs.write_atomic("${s.dir}/installer/cancel","1") catch {_=>{s.ui.notice=setup_error(10);return}}
+    s.ui.phase="cancelling"
+    s.ui.notice="Đang dừng cài đặt…"
+}
+priv fn tick_setup(mut s:State,task:Obj) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    if Mac.running(task) {
+        if s.ui.phase=="cancelling" || std.sys.Clock.now()-s.last<300000000 {return}
+        s.last=std.sys.Clock.now()
+        let info:Progress=std.json.decode(read("${s.dir}/installer/progress.json")) catch {std.json.Bad {}=>return}
+        if s.ui.notice!=info.label || s.ui.percent!=info.percent {
+            s.ui.notice=info.label.clone()
+            s.ui.percent=info.percent
+            refresh(mut s)
+        }
+        return
+    }
+    let code=Mac.exitCode(task)
+    Mac.release(task)
+    s.job=.None
+    s.ui.phase="idle"
+    detect(mut s)
+    if code==0 && s.ui.qwen && s.ui.voice {
+        s.ui.onboard=false
+        s.ui.notice=""
+        s.ui.message="Qwen và Trúc Ly đã sẵn sàng trên máy."
+    } else {s.ui.notice=setup_error(code)}
+    if s.quitAfterSetup {s.quit=true}
+    refresh(mut s)
+}
+priv fn setup_action(mut s:State,name:str)->bool needs {Mac,std.sys.Fs} {
+    if name=="cancelSetup" {cancel_setup(mut s);return true}
+    if s.ui.phase!="idle" {return false}
+    if name=="openSetup" && !s.ui.reading {
+        s.ui.onboard=true
+        s.ui.notice=""
+        return true
+    }
+    if !s.ui.onboard {return false}
+    if name=="install" {start_setup(mut s)}
+    if name=="later" {
+        s.ui.onboard=false
+        let base="${s.home}/Library/Application Support/TinyMeet Blood"
+        std.sys.Fs.make_dir_all(base) catch {_=>return true}
+        std.sys.Fs.write_atomic("$base/skip-setup","1") catch {_=>return true}
+    }
+    true
+}

@@ -17,8 +17,12 @@ priv fn infer_local(engine:LocalEngine,lines:Vec<str>,mode:str)->Option<str> nee
     std.sys.Fs.write_atomic(path,prompt) catch {std.sys.IoError {}=>return .None}
     let schema=if scan || verify {"highlights"} else if mode=="long" {"compact"} else {"schema"}
     let limit=if scan {"448"} else if verify {"1024"} else {"4096"}
-    let model="${engine.home}/Library/Application Support/TinyMeet Blood/qwen.gguf"
-    let args:Vec<str> = ["-p","(version 1)(allow default)(deny network*)","/opt/homebrew/bin/llama-completion","-m",move model,
+    let base="${engine.home}/Library/Application Support/TinyMeet Blood"
+    let managed=has_runtime(base)
+    let dir=if managed {managed_path(base)} else {base.clone()}
+    let model="$dir/qwen.gguf"
+    let runner=if managed {"$dir/llama-b13852/llama-completion"} else {"/opt/homebrew/bin/llama-completion"}
+    let args:Vec<str> = ["-p","(version 1)(allow default)(deny network*)",move runner,"-m",move model,
         "--offline","--no-display-prompt","--no-conversation","--no-warmup","--no-escape","--log-colors","off","--simple-io",
         "-c","32768","-n",move limit,"--temp","0","--seed","37","-jf","$res/$schema.json","-f",move path]
     let env:Vec<str> = ["HOME=${engine.home}","TMPDIR=${engine.dir}","PATH=/opt/homebrew/bin:/usr/bin:/bin","HF_HUB_OFFLINE=1"]

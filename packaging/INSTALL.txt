@@ -1,45 +1,47 @@
-TinyMeet Blood 2.0.0  •  Apple Silicon  •  macOS 15+
+TinyMeet Blood 2.1.0  •  Apple Silicon  •  macOS 15+
 
 TIẾNG VIỆT
 
-1. Kéo TinyMeet Blood.app vào Applications. Mở app từ Applications.
+1. Kéo TinyMeet Blood.app vào Applications, rồi mở app từ đó.
    App ký ad hoc, chưa được Apple công chứng. macOS có thể chặn mở app.
    Xem hướng dẫn an toàn của Apple bên dưới. Không tắt Gatekeeper.
 
-2. Chọn "Nhập file" để chép lời tiếng Việt. Khi thu trực tiếp, hãy xin
-   phép người tham gia, cấp quyền Microphone và Screen & System Audio
-   Recording cho TinyMeet Blood, rồi mở lại app nếu macOS yêu cầu.
-   Dùng tai nghe để tránh mic thu lại tiếng loa. Kết quả lưu trong
-   ~/Documents/TinyMeet. Mở "Nghe lại" để kiểm tra từng đầu việc.
+2. Chọn "Tải và cài đặt" để cài Qwen và giọng Trúc Ly ngay trong app.
+   Tải khoảng 3,2 GB, nên có 5 GB trống. Không cần Terminal, Homebrew hay
+   tài khoản AI. Bạn có thể dừng và thử lại khi mạng ổn định.
 
-3. Tùy chọn tổng hợp Qwen và giọng Trúc Ly trên máy
-   Cần Homebrew ở /opt/homebrew, mạng cho lần cài đầu và khoảng 3,1 GiB.
-   Giữ DMG đang mở. Chạy hai lệnh dưới đây trong Terminal.
-   Nếu chưa cài, app vẫn lưu lời thoại để tổng hợp lại sau.
+   "Để sau" vẫn cho phép thu và chép lời tiếng Việt bằng TinyASR có sẵn.
+   Bấm "Cài trên máy" khi muốn bổ sung tóm tắt và giọng đọc.
+   Nếu đã cài đủ từ trước, app sẽ mở thẳng màn hình họp.
 
-   brew install llama.cpp python@3.12 uv
-   zsh "/Volumes/TinyMeet 2.0.0/Local AI/install-offline.zsh"
+3. Vào Teams hoặc Slack Huddle. Xin phép người tham gia trước khi bấm
+   "Bắt đầu thu". Cấp quyền Microphone và Screen & System Audio Recording
+   cho TinyMeet Blood, rồi mở lại app nếu macOS yêu cầu. Kiểm tra cả hai
+   thanh âm lượng. Dùng tai nghe để tránh mic thu lại tiếng loa.
+   TinyMeet ghi cả tiếng ứng dụng khác. Tắt mic trong cuộc gọi có thể
+   không tắt mic riêng của TinyMeet.
 
-   Chọn "Trên máy" để giữ nội dung họp trên Mac. Khi chủ động chọn
-   Codex, Claude hoặc Gemini, app gửi lời thoại cho nhà cung cấp qua
-   CLI đã đăng nhập bằng tài khoản thuê bao.
+4. Bấm "Dừng và tạo biên bản" khi họp xong. Kiểm tra đầu việc bằng nút
+   "Nghe lại". Kết quả lưu trong ~/Documents/TinyMeet. "Trên máy" giữ
+   nội dung trên Mac. Nếu chọn Codex, Claude hoặc Gemini, lời thoại được
+   gửi cho nhà cung cấp tương ứng qua CLI thuê bao.
 
 ENGLISH
 
-Drag TinyMeet Blood.app into Applications and open it there. This
-ad hoc signed build is not notarized. macOS may block it. Review
-Apple's guidance below. Do not disable Gatekeeper.
+Drag TinyMeet Blood.app to Applications and open it there. This ad hoc
+signed build is not notarized. macOS may block it. Review Apple's guidance
+below. Keep Gatekeeper enabled.
 
-Vietnamese transcription works without downloading more models.
-Obtain consent before recording. Grant Microphone and Screen & System
-Audio Recording access and relaunch if prompted. Wear headphones to
-avoid speaker echo. Recordings and notes stay in ~/Documents/TinyMeet.
+Select "Tải và cài đặt" for local Qwen summaries and Trúc Ly narration.
+Allow about 3.2 GB of downloads and 5 GB of free disk space. No Terminal
+or system Python needed. "Để sau" skips setup. TinyASR transcribes
+Vietnamese out of the box. Click "Cài trên máy" to install later.
 
-For optional offline summaries and Vietnamese narration, install Homebrew
-in /opt/homebrew and run the two commands above while the disk image is
-mounted. Allow about 3.1 GiB for the download and environment. Choose
-"Trên máy" for local use. Selecting a subscription CLI sends the transcript
-to that provider. The interface is in Vietnamese.
+Obtain consent before recording. Start and stop manually in TinyMeet.
+Allow microphone and system audio recording. Wear headphones to reduce
+echo. Other apps' sound is captured too. Muting the meeting app may leave
+the separate microphone track live. Select "Trên máy" for local processing.
+Choosing a subscription CLI sends transcripts to that provider.
 
 https://support.apple.com/en-us/102445
 https://github.com/thieung/tinymeet

@@ -6,8 +6,7 @@ app=${1:A}
 out=${2:A}
 cd "${0:A:h}/.."
 version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist")
-[[ "$version" == 2.0 ]] || { echo "Update INSTALL.txt and the release version together."; exit 1; }
-version=2.0.0
+[[ "$version" == 2.1.0 ]] || { echo "Update INSTALL.txt and the release version together."; exit 1; }
 volume="TinyMeet $version"
 name="TinyMeet-$version-macOS-arm64.dmg"
 mkdir -p "$out"
@@ -19,14 +18,13 @@ trap 'rm -r -- "$work"' EXIT
 stage="$work/files"
 copy="$stage/TinyMeet Blood.app"
 codesign --verify --deep --strict "$app"
-mkdir -p "$stage/Local AI"
+mkdir -p "$stage"
 ditto --norsrc --noextattr "$app" "$copy"
 cp packaging/INSTALL.txt "$stage/"
-cp install-offline.zsh offline-requirements.txt "$stage/Local AI/"
 chmod -R a+rX "$stage"
 ln -s /Applications "$stage/Applications"
 codesign --verify --deep --strict "$copy"
-for bin in "$copy/Contents/MacOS/TinyMeet Blood" "$copy/Contents/Resources/"{tinymeet,recognize,tm-capture,tm-media,tm-voice}; do
+for bin in "$copy/Contents/MacOS/TinyMeet Blood" "$copy/Contents/Resources/"{tinymeet,recognize,tm-capture,tm-media,tm-voice,tm-voice-portable,tm-setup}; do
   lipo "$bin" -verify_arch arm64
 done
 hdiutil create -quiet -fs HFS+ -volname "$volume" -format UDZO -srcfolder "$stage" "$work/$name"

@@ -1,0 +1,33 @@
+namespace tinymeet
+
+@derive(std.Json)
+priv struct RuntimeStatus { qwen:bool, voice:bool, managed:bool }
+@derive(std.Json)
+priv struct Download {path:str,url:str,bytes:u64,sha256:str}
+priv fn sized(path:str,bytes:u64)->bool needs {std.sys.Fs} {
+    let info=std.sys.Fs.stat(path_or(path)) catch {std.sys.IoError {}=>return false}
+    info.kind==.File && info.len==bytes
+}
+priv fn managed_path(base:str)->str {"$base/LocalAI/v1"}
+priv fn has_runtime(base:str)->bool needs {std.sys.Fs} {
+    let dir=managed_path(base)
+    exists("$dir/ready") && load("$dir/ready")=="1"
+}
+priv fn runtime(res:str,home:str)->RuntimeStatus needs {std.sys.Fs} {
+    let base="$home/Library/Application Support/TinyMeet Blood"
+    let managed=has_runtime(base)
+    let root=if managed {managed_path(base)} else {base.clone()}
+    let runner=if managed {"$root/llama-b13852/llama-completion"} else {"/opt/homebrew/bin/llama-completion"}
+    let python=if managed {"$root/python/bin/python3.12"} else {"$root/venv/bin/python"}
+    let library=if managed {"$root/python/lib/libpython3.12.dylib"} else {"/opt/homebrew/opt/python@3.12/Frameworks/Python.framework/Versions/3.12/Python"}
+    let packages=if managed {"$root/python"} else {"$root/venv"}
+    let qwen=exists(runner) && sized("$root/qwen.gguf",2497281120)
+    let voice=exists(python) && exists(library) && exists("$packages/lib/python3.12/site-packages/vieneu/__init__.py")
+    if managed && !exists("$root/tm-voice") {voice=false}
+    let manifest:Vec<Download> = std.json.decode(load("$res/offline.json")) catch {std.json.Bad {}=>[]}
+    if manifest.is_empty() {voice=false}
+    for item in manifest {
+        if item.path.starts_with("hf/") && !sized("$root/${item.path}",item.bytes) {voice=false}
+    }
+    RuntimeStatus{qwen,voice,managed}
+}

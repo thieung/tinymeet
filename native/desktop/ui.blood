@@ -5,7 +5,8 @@ priv struct Provider { id:str,name:str,models:Vec<str> }
 priv struct View {
     catalog:Vec<Provider>, provider:str="qwen", model:str="Qwen3-4B", phase:str="idle",
     message:str="",terms:str="",project:str="",ready:bool=false,retry:bool=false,
-    reading:bool=false,canSpeak:bool=false
+    reading:bool=false,canSpeak:bool=false, qwen:bool=true, voice:bool=true,
+    onboard:bool=false,notice:str="",percent:u64=0
 }
 @derive(std.Json)
 priv struct Report {retry:bool,message:str,paths:Vec<str>,lines:Vec<str>}
@@ -15,7 +16,7 @@ priv struct State {
     ui:View, autoRead:bool=true, current:str="",project:str="",review:Option<Window> = .None,
     paths:Vec<str> = [], lines:Vec<str> = [], job:Option<Obj> = .None,
     speech:Option<Obj> = .None, audio:Option<Obj> = .None, index:u64=0, next:u64=0,
-    started:u64=0, capture:str="", last:u64=0, testing:bool=false, paused:bool=false, quit:bool=false
+    started:u64=0, capture:str="", last:u64=0, testing:bool=false, paused:bool=false, quit:bool=false, managed:bool=false, quitAfterSetup:bool=false
 }
 priv fn read(path:str)->str needs {std.sys.Fs} {std.sys.Fs.read_text(path) catch {std.sys.IoError {}=>"", std.Malformed {}=>""}}
 priv fn core(res:str,args:Vec<str>)->str needs {std.sys.Process} {
@@ -86,7 +87,7 @@ priv fn refresh(mut s:State) needs {Mac} {
     Mac.state(s.voiceItem,if s.autoRead {1} else {0})
     s.ui.project=std.path.file_name(s.project) catch {std.NotFound {}=>""}
     s.ui.ready=idle && !s.current.is_empty()
-    s.ui.canSpeak=s.ui.ready && !s.ui.retry && !s.lines.is_empty()
+    s.ui.canSpeak=s.ui.voice && s.ui.ready && !s.ui.retry && !s.lines.is_empty()
     let ui=s.ui.clone()
     if ui.reading {ui.message="Trúc Ly đang đọc tóm tắt và đầu việc…\n${s.ui.message}"}
     Mac.js(s.main.web,ns("show(${std.json.encode(present(ui))})"),0)
@@ -146,19 +147,22 @@ priv fn play(mut s:State,path:str,time:f64)->bool needs {Mac} {
     true
 }
 priv fn speak(mut s:State) needs {Mac,std.sys.Fs} {
-    if s.ui.retry || s.lines.is_empty() {return}
+    if !s.ui.voice || s.ui.retry || s.lines.is_empty() {return}
     stop_speech(mut s)
     stop_audio(mut s)
     let dir="${s.dir}/voice"
     let base="${s.home}/Library/Application Support/TinyMeet Blood"
+    let root=if s.managed {"$base/LocalAI/v1"} else {base.clone()}
+    let exe=if s.managed {"$root/tm-voice"} else {"${s.res}/tm-voice"}
+    let py=if s.managed {"$root/python/bin/python3.12"} else {"$root/venv/bin/python"}
     s.ui.reading=true
     s.index=0
     s.next=0
     std.sys.Fs.create_dir_mode(dir,448) catch {std.sys.IoError {}=>{stop_speech(mut s);return}}
     std.sys.Fs.write_atomic("$dir/script.json",std.json.encode(s.lines)) catch {std.sys.IoError {}=>{stop_speech(mut s);return}}
     s.speech=launch("/usr/bin/sandbox-exec",["-p","(version 1)(allow default)(deny network*)","/usr/bin/env","-i",
-        "HOME=${s.home}","TMPDIR=${s.dir}","PATH=/opt/homebrew/bin:/usr/bin:/bin","HF_HOME=$base/hf","HF_HUB_OFFLINE=1",
-        "HF_HUB_DISABLE_TELEMETRY=1","TOKENIZERS_PARALLELISM=false","${s.res}/tm-voice","$base/venv/bin/python",dir.clone()],"")
+        "HOME=${s.home}","TMPDIR=${s.dir}","PATH=/opt/homebrew/bin:/usr/bin:/bin","HF_HOME=$root/hf","HF_HUB_OFFLINE=1",
+        "HF_HUB_DISABLE_TELEMETRY=1","TOKENIZERS_PARALLELISM=false",move exe,move py,dir.clone()],"")
     if s.speech.is_none() {stop_speech(mut s);s.ui.message.push("\nKhông khởi động được giọng đọc.")}
 }
 priv fn tick_audio(mut s:State) needs {Mac,std.sys.Fs,std.sys.Clock} {
