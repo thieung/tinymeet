@@ -6,12 +6,28 @@
 
 TinyMeet records microphone and system audio on separate tracks or transcribes an existing file. It drafts a summary, decisions, open questions and action items. Select a timestamp to replay the original audio. The desktop app can also read the summary and assignments aloud in Vietnamese using the Trúc Ly voice.
 
-The app is called **TinyMeet Blood** on macOS. Its interface and prompts are in Vietnamese. This is an experimental source build for **macOS 15 or later on Apple Silicon**. Once the models are installed, the default workflow runs on your Mac without an AI subscription or API key.
+The app is called **TinyMeet Blood** on macOS. Its interface and prompts are in Vietnamese. [Download the experimental 2.0.0 DMG](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) for **macOS 15 or later on Apple Silicon**. Once the models are installed, the default workflow runs on your Mac without an AI subscription or API key.
 
 > [!IMPORTANT]
 > Review the recording before relying on names, commitments or dates. The local model can miss substantial parts of long meetings. Audio channels identify sources, not individual speakers.
 
 ## Setup
+
+### Install the disk image
+
+1. Download the [disk image](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) and [SHA-256 file](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg.sha256) from [GitHub Releases](https://github.com/thieung/tinymeet/releases/tag/v2.0.0). In their directory, run `shasum -a 256 -c TinyMeet-2.0.0-macOS-arm64.dmg.sha256`.
+2. Open the DMG and drag **TinyMeet Blood** to **Applications**. Launch it there. Vietnamese transcription includes TinyASR and Silero VAD. No developer toolchain is required.
+3. For optional local summaries and narration, keep the DMG mounted. Install [Homebrew](https://brew.sh/) in `/opt/homebrew`, allow about 3.1 GiB for the models and environment, and run the following commands. You can reanalyze transcripts after setup.
+
+```sh
+brew install llama.cpp python@3.12 uv
+zsh "/Volumes/TinyMeet 2.0.0/Local AI/install-offline.zsh"
+```
+
+> [!IMPORTANT]
+> This ad hoc signed build lacks Developer ID signing and notarization. macOS may block the downloaded app. See [Apple's safety guide](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. Live dual-track capture was tested on macOS 27.2.1. The deployment target is macOS 15. Narration also depends on the installed Homebrew Python library.
+
+### Optional source build
 
 Install Xcode Command Line Tools and [Homebrew](https://brew.sh/) in its standard Apple Silicon location. ScreenCaptureKit requires macOS 15 for microphone capture. Check the target macOS version of Homebrew's Python library before distributing a build.
 
@@ -53,11 +69,11 @@ Project vocabulary comes from README, glossary and contributing files, plus sele
 
 ## Terminal
 
-Run the compiled CLI directly or add a symlink on your PATH. Check any existing launcher before replacing it.
+The example uses the DMG install location. For source builds, replace `/Applications/` with `$HOME/Applications/`. Check any existing launcher before replacing it.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-ln -s "$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
+ln -s "/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
 tinymeet-blood --help
 ```
 
@@ -161,12 +177,14 @@ Check `analysis` in JSON, even after a successful CLI exit. `complete` means ana
 
 The build runs Blood tests, CLI fixtures and WebKit checks including muted timestamp playback and simulated dual-track recording. These checks use no live inputs or subscriptions. Set `BLOOD_BIN` or `BLOOD_CC` to override compiler paths. Test live permissions separately on the target Mac. Avoid real meeting data in issues.
 
+After verifying capture and playback, run `zsh packaging/dmg.zsh "$HOME/Applications/TinyMeet Blood.app" "$HOME/Downloads"` to package a DMG and checksum locally.
+
 ### Troubleshooting and updates
 
 - **Capture denied after rebuilding.** Quit the app and recheck both permissions for the newly signed build. macOS may require granting them again.
 - **No transcript.** Check the first audio stream and whether the file contains intelligible speech. Try WAV or M4A.
 - **No summary or narration.** Verify `/opt/homebrew/bin/llama-completion`, rerun the model installer and retry analysis. Check the app menu and audio output device.
-- **Build target already exists.** Build to a new path with `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. Quit the old version before replacing the bundle under `~/Applications`, where the launcher expects it.
+- **Build target already exists.** Build to a new path with `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. Quit the old version before replacing the bundle at the original installation path.
 - **Uninstall.** Move the app, CLI launcher and model folder to Trash. Keep your meeting folders if you still need them.
 
 ### Credits and licensing

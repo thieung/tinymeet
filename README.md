@@ -6,7 +6,7 @@
 
 TinyMeet thu riêng mic và âm thanh hệ thống hoặc nhập file có sẵn. Sau cuộc họp, bạn có thể nghe Trúc Ly đọc tóm tắt, xem ai nhận việc gì và bấm mốc thời gian để nghe lại câu gốc. Ứng dụng và giao diện đều dùng tiếng Việt.
 
-**macOS 15+ · Apple Silicon · Bản thử nghiệm, tự dựng từ mã nguồn.** Tên ứng dụng trên Mac là **TinyMeet Blood**. Sau khi tải mô hình, quy trình mặc định chạy trên máy, không cần tài khoản AI hay khóa API.
+**[Tải TinyMeet 2.0.0 cho Apple Silicon](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) · macOS 15+ · Bản thử nghiệm.** Tên ứng dụng trên Mac là **TinyMeet Blood**. Sau khi tải mô hình, quy trình mặc định chạy trên máy, không cần tài khoản AI hay khóa API.
 
 ## Kết quả mẫu
 
@@ -38,7 +38,23 @@ Trong giao diện thật, chọn mốc bên cạnh từng việc để nghe lạ
 
 ## Cài đặt
 
-### 1. Chuẩn bị máy
+### Cài từ DMG
+
+1. Tải [TinyMeet 2.0.0](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg) và [SHA-256](https://github.com/thieung/tinymeet/releases/download/v2.0.0/TinyMeet-2.0.0-macOS-arm64.dmg.sha256) từ [GitHub Release](https://github.com/thieung/tinymeet/releases/tag/v2.0.0). Trong thư mục chứa cả hai file, chạy `shasum -a 256 -c TinyMeet-2.0.0-macOS-arm64.dmg.sha256`.
+2. Mở DMG và kéo **TinyMeet Blood** vào **Applications**. Mở app từ Applications. TinyASR tiếng Việt và Silero VAD đã có sẵn để thu và chép lời. Bạn không cần cài Blood, Rust hay Xcode để dùng bản này.
+3. Để tóm tắt bằng Qwen và đọc bằng Trúc Ly, giữ DMG đang mở và chạy hai lệnh dưới đây. Cần [Homebrew](https://brew.sh/) ở `/opt/homebrew`, mạng khi cài và khoảng 3,1 GiB cho các mô hình và môi trường. Khi chưa cài, TinyMeet vẫn giữ bản chép lời để tổng hợp lại sau.
+
+```sh
+brew install llama.cpp python@3.12 uv
+zsh "/Volumes/TinyMeet 2.0.0/Local AI/install-offline.zsh"
+```
+
+> [!IMPORTANT]
+> Bản ký ad hoc chưa có Developer ID và chưa được Apple công chứng. macOS có thể chặn mở ứng dụng tải về. Xem [hướng dẫn an toàn của Apple](https://support.apple.com/en-us/102445). Không tắt Gatekeeper. Bản này đã được thử thu hai kênh trên macOS 27.2.1. Đích biên dịch là macOS 15, phần giọng đọc phụ thuộc vào bản Python của Homebrew trên máy.
+
+### Tùy chọn cho người muốn tự dựng từ mã nguồn
+
+#### 1. Chuẩn bị máy
 
 Dùng Mac Apple Silicon với Xcode Command Line Tools và [Homebrew](https://brew.sh/) ở `/opt/homebrew`. Ứng dụng dùng ScreenCaptureKit từ macOS 15. Cần kiểm tra bản Python của Homebrew trên phiên bản macOS đích trước khi phân phối.
 
@@ -46,7 +62,7 @@ Dùng Mac Apple Silicon với Xcode Command Line Tools và [Homebrew](https://br
 brew install git node llvm@20 python@3.12
 ```
 
-### 2. Dựng ứng dụng Blood
+#### 2. Dựng ứng dụng Blood
 
 ```sh
 git clone https://github.com/thieung/tinymeet.git
@@ -65,7 +81,7 @@ Trình dựng kiểm tra SHA-256 của gói Blood 0.0.28 khi tải về, lấy p
 
 Chỉ cần chép lời? Chuyển tới [CLI](#cli) và dùng `--local-only`. Để dùng tóm tắt và đọc thành tiếng, làm tiếp bước 3.
 
-### 3. Cài Qwen và Trúc Ly
+#### 3. Cài Qwen và Trúc Ly
 
 ```sh
 brew install llama.cpp uv
@@ -100,11 +116,11 @@ Không đưa mật khẩu, token hoặc tài liệu nhạy cảm vào danh sách
 
 ## CLI
 
-Chạy trực tiếp `"$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" --help` hoặc tạo liên kết trong PATH. Nếu đã có lệnh cũ, hãy kiểm tra đích trước khi thay liên kết.
+Ví dụ dưới đây dùng bản cài từ DMG. Nếu tự dựng app, thay `/Applications/` bằng `$HOME/Applications/`. Nếu đã có lệnh cũ, hãy kiểm tra đích trước khi thay liên kết.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-ln -s "$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
+ln -s "/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
 tinymeet-blood --help
 ```
 
@@ -226,9 +242,11 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 
 `zsh build.zsh` chạy kiểm thử Blood, kiểm tra giao diện WebKit, thời gian hai kênh, phát lại ở âm lượng bằng 0 và các CLI giả lập. Không thu mic hoặc gọi nhà cung cấp trong các kiểm thử này. Các biến `BLOOD_BIN` và `BLOOD_CC` cho phép chọn compiler. VieNeu cần thư viện CPython 3.12 và các gói trong môi trường riêng do `install-offline.zsh` tạo. Tiến trình tạo giọng chạy với mạng bị chặn. Qwen dùng llama.cpp cùng giới hạn mạng.
 
+Sau khi thử thu và nghe lại thành công, có thể tạo DMG bằng `zsh packaging/dmg.zsh "$HOME/Applications/TinyMeet Blood.app" "$HOME/Downloads"`. Trình đóng gói kiểm tra kiến trúc và chữ ký, tạo file SHA-256, không tự đăng bản phát hành.
+
 Để kiểm tra thủ công, nhập một file ngắn có hai người nhận hai việc và một hạn rõ ràng. Đối chiếu người, hạn, mốc và lời gốc. Thử dừng đọc rồi nghe lại. Kiểm tra riêng trường hợp không có đầu việc và trường hợp mất một nguồn thu.
 
-Để cập nhật, dựng sang đích mới, thoát ứng dụng cũ rồi thay gói trong `~/Applications/`. CLI tìm đúng đường dẫn này. Để gỡ, chuyển app, lệnh `~/.local/bin/tinymeet-blood` và thư mục mô hình vào Thùng rác. Giữ thư mục biên bản nếu còn cần.
+Để cập nhật, thoát ứng dụng và thay gói ở đúng vị trí trước đó. Kiểm tra lại quyền thu sau khi cập nhật. Để gỡ, chuyển app, lệnh `~/.local/bin/tinymeet-blood` và thư mục mô hình vào Thùng rác. Giữ thư mục biên bản nếu còn cần.
 
 ## Nguồn và giấy phép
 

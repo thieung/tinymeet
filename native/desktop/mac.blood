@@ -24,7 +24,6 @@ priv extern service Mac {
     @objc_class("NSWindow") fn windows()->Obj
     @objc_class("NSString") fn strings()->Obj
     @objc_class("NSMutableArray") fn arrays()->Obj
-    @objc_class("NSDate") fn dates()->Obj
     @objc_class("NSURL") fn urls()->Obj
     @objc_class("NSUserDefaults") fn defaults()->Obj
     @objc_class("AVAudioPlayer") fn players()->Obj
@@ -54,13 +53,17 @@ priv extern service Mac {
     @objc("setObject:forKey:") fn set(o:Obj,v:Obj,k:Obj)
     @objc("sharedApplication") fn shared(cls:Obj)->Obj
     @objc("setActivationPolicy:") fn policy(app:Obj,p:i64)->bool
-    @objc("finishLaunching") fn launch(app:Obj)
+    @objc("run") fn runApp(app:Obj)
+    @objc("stop:") fn stopApp(app:Obj,sender:u64)
+    @objc_class("NSTimer") fn timers()->Obj
+    @objc("scheduledTimerWithTimeInterval:target:selector:userInfo:repeats:") fn timer(c:Obj,interval:f64,target:Obj,selector:u64,info:Obj,repeats:bool)->Obj
+    @objc("invalidate") fn invalidate(timer:Obj)
+    @objc("userInfo") fn info(timer:Obj)->Obj
+    @objc("numberWithUnsignedLongLong:") fn number(cls:Obj,n:u64)->Obj
+    @objc("unsignedLongLongValue") fn value(obj:Obj)->u64
+    @c_symbol("tm_tick") fn tick()->std.ffi.CFn<fn(u64,u64,u64) -> ()>
     @objc("setDelegate:") fn delegate(app:Obj,d:Obj)
     @objc("activateIgnoringOtherApps:") fn activate(app:Obj,yes:bool)
-    @objc("dateWithTimeIntervalSinceNow:") fn after(cls:Obj,s:f64)->Obj
-    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn poll(app:Obj,mask:u64,d:Obj,mode:Obj,remove:bool)->Option<Obj>
-    @objc("sendEvent:") fn send(app:Obj,e:Obj)
-    @objc("updateWindows") fn update(app:Obj)
     @objc("initWithContentRect:styleMask:backing:defer:") fn window(o:Obj,move frame:Frame,style:u64,backing:u64,later:bool)->Obj
     @objc("setTitle:") fn title(w:Obj,s:Obj)
     @objc("setReleasedWhenClosed:") fn releaseClosed(w:Obj,yes:bool)
@@ -159,6 +162,7 @@ priv fn delegate()->Obj needs {Mac} {
     let _=Mac.method(cls,Mac.sel(c"applicationShouldTerminate:"),Mac.quit().raw(),c"Q@:@")
     let _=Mac.method(cls,Mac.sel(c"tmToggle:"),Mac.action().raw(),c"v@:@")
     let _=Mac.method(cls,Mac.sel(c"tmPause:"),Mac.action().raw(),c"v@:@")
+    let _=Mac.method(cls,Mac.sel(c"tmTick:"),Mac.tick().raw(),c"v@:@")
     Mac.register(cls)
     let d=Mac.new(cls)
     Mac.associate(d,Mac.sel(c"tmQueue"),Mac.array(Mac.arrays()).raw,1)

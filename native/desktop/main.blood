@@ -205,7 +205,6 @@ priv fn run(res:str,smoke:bool,fixture:str="")->u8 needs {Mac,std.sys.Fs,std.sys
     defer Mac.release(d)
     Mac.delegate(app,d)
     let item=menu(app,d)
-    Mac.launch(app)
     let win=make_window(d,false)
     defer Mac.release(win.win)
     let prefs=Mac.prefs(Mac.defaults())
@@ -215,69 +214,102 @@ priv fn run(res:str,smoke:bool,fixture:str="")->u8 needs {Mac,std.sys.Fs,std.sys
     if !smoke && !choose(mut s,"qwen","") {return 5u8}
     load_page(s.main,html)
     s.testing=smoke
-    if !smoke {Mac.show(s.main.win,0);Mac.activate(app,true)}
-    let q=queue(d)
-    let mode=ns("kCFRunLoopDefaultMode")
-    let start=std.sys.Clock.now()
-    let seen=false
-    let reviewing=false
-    while !s.quit {
-        let pool=Mac.pool()
-        defer Mac.drain(pool)
-        if Mac.poll(app,0xffffffffffffffff,Mac.after(Mac.dates(),0.04),mode,true) is .Some(e) {Mac.send(app,e)}
-        Mac.update(app)
-        if !smoke && !Mac.visible(s.main.win) && !Mac.mini(s.main.win) && s.ui.phase=="idle" {break}
-        if s.review is .Some(w) {
-            if !smoke && !Mac.visible(w.win) && !Mac.mini(w.win) {close_review(mut s)}
-        }
-        if reviewing {
-            if s.review is .Some(w) {
-                Mac.js(w.web,ns("document.querySelector('.cue[data-ms]:not([data-ms=\"0\"])')?.click()"),0)
+    let session=Session{state:move s,check:Check{fixture:fixture.clone(),start:std.sys.Clock.now()}}
+    let key=std.hot.box_new(move session)
+    let timer=Mac.retain(Mac.timer(Mac.timers(),0.04,d,Mac.sel(c"tmTick:"),Mac.number(Mac.numbers(),key),true))
+    defer Mac.release(timer)
+    Mac.runApp(app)
+    Mac.invalidate(timer)
+    let finished=std.hot.box_take<Session>(key)
+    stop_speech(mut finished.state)
+    close_review(mut finished.state)
+    finished.code
+}
+
+// Let AppKit own the event loop, including activation, mouse dispatch and modal panels.
+// A timer only drains messages and polls background work. Its handle is main-thread local.
+priv struct Session {
+    state:State,check:Check,shown:bool=false,code:u8=0u8
+}
+priv struct Check {
+    fixture:str,start:u64,seen:bool=false,reviewing:bool=false
+}
+@c_fn("tm_tick")
+pub fn tick(_d:u64,_sel:u64,raw:u64) {
+    provide {Mac,std.sys.Host} {
+        let timer=Obj{raw}
+        let key=Mac.value(Mac.info(timer))
+        let .Some(session)=std.hot.try_box_take<Session>(key) else {return}
+        let app=Mac.shared(Mac.apps())
+        if !session.shown {
+            session.shown=true
+            if !session.state.testing {
+                Mac.show(session.state.main.win,0)
+                Mac.activate(app,true)
             }
         }
-        while Mac.first(q) is .Some(msg) {
-            let event=Mac.auto(Mac.retain(msg))
-            Mac.remove(q,0)
-            if smoke {
-                if !Mac.kind(event,Mac.strings()) {
-                    let body=Mac.body(event)
-                    let name=get(body,"action")
-                    if reviewing {
-                        let .Some(ms)=number(body,"ms") else {return 8u8}
-                        handle(mut s,event)
-                        let .Some(a)=s.audio else {return 9u8}
-                        let delta=(Mac.position(a)-ms.to_f64()/1000.0).abs()
-                        let ok=Mac.playing(a) && ms>0 && delta<0.25
-                        handle(mut s,ns("pause"))
-                        if !s.paused || Mac.playing(a) {return 10u8}
-                        handle(mut s,ns("pause"))
-                        if s.paused || !Mac.playing(a) {return 11u8}
-                        close_review(mut s)
-                        std.sys.Stdio.eprintln("seek $ms ms, delta $delta s, pause/resume OK")
-                        if ok {return 0u8}
-                        return 12u8
-                    }
-                    if name=="ready" {seen=true}
-                    else if name=="smoke" && seen && get(body,"provider")=="qwen" {
-                        if fixture.is_empty() {return 0u8}
-                        if !describe(mut s,fixture,true) {return 13u8}
-                        reviewing=true
-                        continue
-                    }
-                    else {return 6u8}
-                }
-            }
-            handle(mut s,event)
-            refresh(mut s)
-            if smoke {Mac.js(s.main.web,ns("send('smoke')"),0)}
+        let code=step(mut session.state,mut session.check)
+        if code!=255u8 {
+            session.code=code
+            Mac.invalidate(timer)
+            Mac.stopApp(app,0)
         }
-        tick_job(mut s)
-        tick_audio(mut s)
-        if smoke && std.sys.Clock.now()-start>8000000000 {return 7u8}
+        std.hot.box_put(key,move session)
     }
-    stop_speech(mut s)
-    close_review(mut s)
-    0u8
+}
+priv fn step(mut s:State,mut session:Check)->u8 needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Stdio} {
+    let smoke=s.testing
+    let fixture=session.fixture.clone()
+    let q=queue(s.delegate)
+    if !smoke && !Mac.visible(s.main.win) && !Mac.mini(s.main.win) && s.ui.phase=="idle" {return 0u8}
+    if s.review is .Some(w) {
+        if !smoke && !Mac.visible(w.win) && !Mac.mini(w.win) {close_review(mut s)}
+    }
+    if session.reviewing {
+        if s.review is .Some(w) {
+            Mac.js(w.web,ns("document.querySelector('.cue[data-ms]:not([data-ms=\"0\"])')?.click()"),0)
+        }
+    }
+    while Mac.first(q) is .Some(msg) {
+        let event=Mac.auto(Mac.retain(msg))
+        Mac.remove(q,0)
+        if smoke {
+            if !Mac.kind(event,Mac.strings()) {
+                let body=Mac.body(event)
+                let name=get(body,"action")
+                if session.reviewing {
+                    let .Some(ms)=number(body,"ms") else {return 8u8}
+                    handle(mut s,event)
+                    let .Some(a)=s.audio else {return 9u8}
+                    let delta=(Mac.position(a)-ms.to_f64()/1000.0).abs()
+                    let ok=Mac.playing(a) && ms>0 && delta<0.25
+                    handle(mut s,ns("pause"))
+                    if !s.paused || Mac.playing(a) {return 10u8}
+                    handle(mut s,ns("pause"))
+                    if s.paused || !Mac.playing(a) {return 11u8}
+                    close_review(mut s)
+                    std.sys.Stdio.eprintln("seek $ms ms, delta $delta s, pause/resume OK")
+                    if ok {return 0u8}
+                    return 12u8
+                }
+                if name=="ready" {session.seen=true}
+                else if name=="smoke" && session.seen && get(body,"provider")=="qwen" {
+                    if fixture.is_empty() {return 0u8}
+                    if !describe(mut s,fixture,true) {return 13u8}
+                    session.reviewing=true
+                    continue
+                }
+                else {return 6u8}
+            }
+        }
+        handle(mut s,event)
+        refresh(mut s)
+        if smoke {Mac.js(s.main.web,ns("send('smoke')"),0)}
+    }
+    tick_job(mut s)
+    tick_audio(mut s)
+    if smoke && std.sys.Clock.now()-session.start>8000000000 {return 7u8}
+    if s.quit {0u8} else {255u8}
 }
 pub fn main()->u8 {
     provide {std.sys.Host,Mac} {
