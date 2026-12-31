@@ -1,4 +1,4 @@
-TinyMeet Blood 2.1.0  •  Apple Silicon  •  macOS 15+
+TinyMeet Blood 1.0.0  •  Apple Silicon  •  macOS 15+
 
 TIẾNG VIỆT
 

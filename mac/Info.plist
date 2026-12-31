@@ -5,8 +5,8 @@
 <key>CFBundleExecutable</key><string>TinyMeet Blood</string>
 <key>CFBundleName</key><string>TinyMeet Blood</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>2.1.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSMicrophoneUsageDescription</key><string>Thu giọng của anh vào kênh mic sau khi anh bấm bắt đầu cuộc họp.</string>
 <key>NSAudioCaptureUsageDescription</key><string>Thu tiếng cuộc họp từ âm thanh hệ thống của Mac.</string>

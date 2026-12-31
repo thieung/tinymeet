@@ -6,7 +6,8 @@ app=${1:A}
 out=${2:A}
 cd "${0:A:h}/.."
 version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$app/Contents/Info.plist")
-[[ "$version" == 2.1.0 ]] || { echo "Update INSTALL.txt and the release version together."; exit 1; }
+[[ "$version" =~ '^[0-9]+[.][0-9]+[.][0-9]+$' ]] || { echo "Invalid app version"; exit 1; }
+[[ "$(head -n 1 packaging/INSTALL.txt)" == "TinyMeet Blood $version "* ]] || { echo "Update INSTALL.txt and the release version together."; exit 1; }
 volume="TinyMeet $version"
 name="TinyMeet-$version-macOS-arm64.dmg"
 mkdir -p "$out"

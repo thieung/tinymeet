@@ -6,7 +6,9 @@
 
 TinyMeet is built on **[TinyASR by dkaraush](https://github.com/dkaraush/tinyasr)**. The [Blood adapter](native/asr/main.blood) calls TinyASR directly to transcribe each audio track locally and obtain word timestamps. TinyMeet uses them to link decisions and assignments back to the original audio. Qwen handles summaries and VieNeu reads the results in Vietnamese using the Trúc Ly voice.
 
-**[Releases](https://github.com/thieung/tinymeet/releases) · Apple Silicon · macOS 15+**. The app UI and prompts are in Vietnamese. In-app model installation starts with 2.1.0. For 2.0.0 see the [previous setup instructions](https://github.com/thieung/tinymeet/blob/v2.0.0/README.en.md#setup).
+**[Download TinyMeet 1.0.0 for Mac](https://github.com/thieung/tinymeet/releases/download/v1.0.0/TinyMeet-1.0.0-macOS-arm64.dmg)** · [SHA-256](https://github.com/thieung/tinymeet/releases/download/v1.0.0/TinyMeet-1.0.0-macOS-arm64.dmg.sha256) · [Release notes](https://github.com/thieung/tinymeet/releases/tag/v1.0.0) · Apple Silicon · macOS 15+
+
+Version 1.0.0 restarts the release numbering and includes in-app setup for Qwen and Trúc Ly. If you used the earlier preview, quit TinyMeet and replace the application in its existing location. Keep your local data and model folders. The interface and prompts are in Vietnamese.
 
 ## Microsoft Teams and Slack Huddles
 
@@ -25,7 +27,7 @@ Click **Dừng và tạo biên bản** when you leave. Transcription starts afte
 2. Choose **Tải và cài đặt** to download Qwen and Trúc Ly. Allow about 3.2 GB of downloads and 5 GB of free space. No Terminal, Homebrew, system Python or subscription is required. The app checks both engines before activation.
 3. Choose **Dừng cài đặt** to stop and **Thử lại** to retry. **Để sau** skips setup and keeps transcription available. Use **Cài trên máy** to return to the installer.
 
-The [installer](native/setup/main.blood) verifies SHA-256 hashes of [assets](assets/offline.json) from GitHub and Hugging Face and [wheels](assets/voice-requirements.txt) from PyPI. It stores private runtimes in `~/Library/Application Support/TinyMeet Blood/LocalAI/v1` and sends no meeting content. Complete 2.0.0 installations remain supported.
+The [installer](native/setup/main.blood) verifies SHA-256 hashes of [assets](assets/offline.json) from GitHub and Hugging Face and [wheels](assets/voice-requirements.txt) from PyPI. It stores private runtimes in `~/Library/Application Support/TinyMeet Blood/LocalAI/v1` and sends no meeting content. Complete installations from the previous preview remain supported.
 
 > [!IMPORTANT]
 > This ad hoc signed build lacks Apple notarization. macOS may block downloaded applications. Read [Apple's safety guidance](https://support.apple.com/en-us/102445) and keep Gatekeeper enabled.

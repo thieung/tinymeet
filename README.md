@@ -6,7 +6,9 @@
 
 TinyMeet dùng **[TinyASR của dkaraush](https://github.com/dkaraush/tinyasr)** làm lõi nhận dạng tiếng Việt. TinyASR chép lời từng kênh và trả về thời gian của từng từ. TinyMeet dùng các mốc này để phát lại câu gốc bên cạnh từng đầu việc. [Mã kết nối TinyASR](native/asr/main.blood) gọi trực tiếp thư viện đã biên dịch cùng mô hình tiếng Việt và Silero VAD.
 
-**[Tải bản phát hành](https://github.com/thieung/tinymeet/releases) · Apple Silicon · macOS 15+**. Từ phiên bản 2.1.0, bạn có thể cài Qwen và Trúc Ly ngay trong app. Nếu đang dùng 2.0.0, xem [hướng dẫn đúng phiên bản](https://github.com/thieung/tinymeet/blob/v2.0.0/README.md#cài-đặt).
+**[Tải TinyMeet 1.0.0 cho Mac](https://github.com/thieung/tinymeet/releases/download/v1.0.0/TinyMeet-1.0.0-macOS-arm64.dmg)** · [SHA-256](https://github.com/thieung/tinymeet/releases/download/v1.0.0/TinyMeet-1.0.0-macOS-arm64.dmg.sha256) · [Ghi chú phát hành](https://github.com/thieung/tinymeet/releases/tag/v1.0.0) · Apple Silicon · macOS 15+
+
+Phiên bản 1.0.0 bắt đầu lại cách đánh số phiên bản và có trình cài Qwen, Trúc Ly ngay trong app. Nếu đã cài bản thử nghiệm trước đây, hãy thoát TinyMeet và thay ứng dụng ở cùng vị trí. Giữ nguyên thư mục dữ liệu và mô hình trên máy.
 
 ## Họp Microsoft Teams hoặc Slack Huddle
 
@@ -53,7 +55,7 @@ Trong giao diện thật, chọn mốc bên cạnh từng việc để nghe lạ
 2. Trên màn hình **Cài trợ lý cuộc họp**, bấm **Tải và cài đặt**. Cần mạng để tải khoảng 3,2 GB. Nên có 5 GB trống. Không cần Terminal, Homebrew, Python hệ thống hay tài khoản AI. App tự thử Qwen và giọng Trúc Ly trước khi báo sẵn sàng.
 3. Có thể chọn **Dừng cài đặt** và **Thử lại**. TinyMeet kiểm tra lại các tệp đã tải. Nếu chọn **Để sau**, app vẫn thu và chép lời. Chọn **Cài trên máy** trên màn hình họp để quay lại, sau đó mở biên bản cũ và tổng hợp lại nếu cần.
 
-Trình cài [viết bằng Blood](native/setup/main.blood) tải [các tệp đã ghim](assets/offline.json) từ GitHub và Hugging Face, cùng [các gói đã ghim](assets/voice-requirements.txt) từ PyPI. App kiểm tra SHA-256 và lưu bộ chạy riêng ở `~/Library/Application Support/TinyMeet Blood/LocalAI/v1`. Nội dung cuộc họp không được gửi đi khi cài. Nếu máy đã cài đủ thành phần từ 2.0.0, TinyMeet tiếp tục dùng bộ cũ.
+Trình cài [viết bằng Blood](native/setup/main.blood) tải [các tệp đã ghim](assets/offline.json) từ GitHub và Hugging Face, cùng [các gói đã ghim](assets/voice-requirements.txt) từ PyPI. App kiểm tra SHA-256 và lưu bộ chạy riêng ở `~/Library/Application Support/TinyMeet Blood/LocalAI/v1`. Nội dung cuộc họp không được gửi đi khi cài. Nếu máy đã cài đủ các thành phần từ bản thử nghiệm, TinyMeet tiếp tục dùng bộ cũ.
 
 > [!IMPORTANT]
 > Ứng dụng ký ad hoc, chưa được Apple công chứng. macOS có thể chặn mở bản tải về. Xem [hướng dẫn của Apple](https://support.apple.com/en-us/102445). Giữ Gatekeeper hoạt động.
