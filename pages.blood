@@ -1,0 +1,162 @@
+namespace tinymeet
+
+priv fn head(vtitle:str)->web.Head {
+    web.Head { title:vtitle, lang:"vi", color_scheme:"light dark", noindex:true }
+}
+priv fn style(mut v:web.View<()>, css:str) {
+    v.el("style") {v => v.html(web.Html.trusted(css))}
+}
+priv fn script(mut v:web.View<()>, js:str) {
+    v.el("script") {v => v.html(web.Html.trusted(js))}
+}
+priv fn site_mark(mut v:web.View<()>, subtitle:str) {
+    v.header {v =>
+        v.div(class:"brand") {v =>
+            v.el("b") {v => v.text("ı❙ı")}
+            v.text("TinyMeet")
+        }
+        v.el("small") {v => v.text(subtitle)}
+    }
+}
+priv fn group_title(kind:str)->str {
+    if kind=="action" {"Việc cần làm"} else if kind=="decision" {"Quyết định"} else {"Cần xác nhận"}
+}
+priv fn cue(mut v:web.View<()>,data:Meeting,label:str,time:f64) {
+    for index in 0..data.inputs.len() {
+        let input=data.inputs[index]
+        if input.len()==3 && (input[0].as_str() ?? "")==label {
+            let off=input[2].as_f64() ?? 0.0
+            let ms=(std.num.max(0.0,time-off-0.35)*1000.0).to_u64()
+            v.el("button",class:"cue") {v =>
+                v.attr("data-track","$index")
+                v.attr("data-ms","$ms")
+                v.text("▶  ${stamp(time)}   $label")
+            }
+        }
+    }
+}
+priv fn spoken(mut v:web.View<()>,data:Meeting,p:Segment) {
+    v.div(class:"line") {v =>
+        cue(mut v,data,p.source,p.start)
+        v.p {v => v.text(p.text)}
+    }
+}
+priv fn review(data:Meeting,css:str,js:str)->str {
+    let project=data.vocabulary.project ?? "Cá nhân"
+    web.page(head("TinyMeet · Nghe lại")) {v =>
+        style(mut v,css)
+        v.main(class:"review") {v =>
+            site_mark(mut v,project)
+            v.h1 {v => v.text("Biên bản cuộc họp")}
+            v.nav {v =>
+                if data.analysis=="complete" {
+                    for kind in ["action","decision","open"] {
+                        v.link("#$kind") {v => v.text(group_title(kind))}
+                    }
+                }
+                v.link("#speech") {v => v.text("Lời thoại")}
+            }
+            v.div(class:"players") {v =>
+                for input in data.inputs {
+                    if input.len()==3 {
+                        let label=input[0].as_str() ?? ""
+                        let path=input[1].as_str() ?? ""
+                        let name=std.path.file_name(path) catch {_=>"audio"}
+                        let url="./"
+                        std.enc.push_percent(mut url,name,.Component)
+                        v.el("label") {v =>
+                            v.text(label)
+                            v.el("audio") {v =>
+                                v.attr("controls","controls")
+                                v.attr("preload","metadata")
+                                v.attr("src",url)
+                            }
+                        }
+                        v.el("label",class:"pick") {v=>
+                            v.text("Chọn lại $name")
+                            v.el("input") {v=>v.attr("type","file");v.attr("accept","audio/*,video/*")}
+                        }
+                    }
+                }
+                v.div(class:"notice") {v => v.attr("id","notice"); v.attr("role","status")}
+            }
+            for warning in data.warnings {v.p(class:"warning") {v => v.text(warning)}}
+            if data.analysis=="complete" {
+                if !data.summary.is_empty() {
+                    v.h2 {v => v.text("Tóm tắt")}
+                    v.p {v => v.text(data.summary)}
+                }
+                for k in ["action","decision","open"] {
+                    let count:u64=0
+                    for item in data.items {if item.kind==k {count+=1}}
+                    v.section {v =>
+                        v.attr("id",k)
+                        v.h2 {v => v.text(group_title(k));v.el("small") {v => v.text("  $count")}}
+                        for item in data.items {
+                            if item.kind==k {
+                                v.el("article") {v =>
+                                    cue(mut v,data,item.source,item.start)
+                                    v.p {v => v.text(item.quote)}
+                                    if k=="action" {
+                                        let name=item.owner ?? "Chưa rõ"
+                                        let due=item.due ?? "Chưa rõ"
+                                        v.div(class:"meta") {v => v.text("Phụ trách · $name    /    Hạn · $due")}
+                                    }
+                                    v.el("details") {v =>
+                                        v.el("summary") {v => v.text("Đối chiếu lời gốc")}
+                                        for i in item.evidence {
+                                            if i>0 && i<=data.segments.len() {spoken(mut v,data,data.segments[i-1])}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            v.section {v =>
+                v.attr("id","speech")
+                v.h2 {v => v.text("Lời thoại")}
+                for p in data.segments {spoken(mut v,data,p)}
+            }
+        }
+        script(mut v,js)
+    }
+}
+priv fn markdown(data:Meeting,title:str)->(str,str) {
+    let transcript=""
+    for p in data.segments {
+        transcript.push("[${stamp(p.start)}] **${p.source}** · ${p.text}\n\n")
+    }
+    let project=data.vocabulary.project ?? "Cá nhân"
+    let md="# Biên bản nháp · $title\n\nTinyMeet · $project · ${data.vocabulary.terms.len()} thuật ngữ\n\n"
+    for w in data.warnings {md.push("> $w\n\n")}
+    if data.analysis=="complete" {
+        if !data.summary.is_empty() {md.push("## Tóm tắt\n\n${data.summary}\n\n")}
+        for k in ["action","decision","open"] {
+            md.push("## ${group_title(k)}\n\n")
+            for item in data.items {
+                if item.kind==k {
+                    let prefix=if k=="action" {"- [ ] "} else {"- "}
+                    md.push("$prefix${item.quote}  \n")
+                    if k=="action" {
+                        let who=item.owner ?? "chưa rõ"
+                        let due=item.due ?? "chưa rõ"
+                        md.push("  Phụ trách · $who  |  Hạn · $due  |  ")
+                    }
+                    md.push("  ${item.source} ${item.time}\n")
+                    for i in item.evidence {
+                        if i>0 && i<=data.segments.len() {
+                            let p=data.segments[i-1]
+                            md.push("  > [${stamp(p.start)}] ${p.text}\n")
+                        }
+                    }
+                    md.push("\n")
+                }
+            }
+        }
+    }
+    md.push("## Lời thoại\n\n")
+    md.push(transcript)
+    (move md,move transcript)
+}

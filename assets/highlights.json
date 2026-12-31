@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "summary": {"type":"string"},
+    "ids": {"type":"array","maxItems":12,"items":{"type":"integer","minimum":1}}
+  },
+  "required":["summary","ids"],
+  "additionalProperties":false
+}

@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "properties": {
+    "summary": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "action",
+              "decision",
+              "open"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "anchor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "owner",
+          "due",
+          "evidence",
+          "anchor"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "summary",
+    "items"
+  ],
+  "additionalProperties": false
+}

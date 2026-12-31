@@ -1,0 +1,187 @@
+# TinyMeet
+
+**Biên bản cuộc họp tiếng Việt trên Mac, có mốc nghe lại từng đầu việc.**
+
+[English](README.en.md) · [Cài đặt](#cài-đặt) · [Dùng ứng dụng](#dùng-ứng-dụng) · [CLI](#cli) · [Dữ liệu và quyền riêng tư](#dữ-liệu-và-quyền-riêng-tư) · [Khắc phục sự cố](#khắc-phục-sự-cố)
+
+TinyMeet thu riêng mic và âm thanh hệ thống hoặc nhập file có sẵn. Sau cuộc họp, bạn có thể nghe Trúc Ly đọc tóm tắt, xem ai nhận việc gì và bấm mốc thời gian để nghe lại câu gốc. Ứng dụng và giao diện đều dùng tiếng Việt.
+
+**macOS 15+ · Apple Silicon · Bản thử nghiệm, tự dựng từ mã nguồn.** Tên ứng dụng trên Mac là **TinyMeet Blood**. Sau khi tải mô hình, quy trình mặc định chạy trên máy, không cần tài khoản AI hay khóa API.
+
+## Kết quả mẫu
+
+Ví dụ minh họa từ một cuộc họp giả lập.
+
+> **Tóm tắt**<br>
+> Nhóm thống nhất dùng giao diện mới cho màn hình đăng nhập.
+>
+> **Việc cần làm**<br>
+> 00:02:18 · Lan gửi thiết kế trước thứ sáu.<br>
+> 00:05:41 · Nam kiểm tra trên điện thoại vào sáng mai.
+
+Trong giao diện thật, chọn mốc bên cạnh từng việc để nghe lại. Mở **Đối chiếu lời gốc** để xem những câu mà mô hình dùng làm căn cứ.
+
+> [!IMPORTANT]
+> Đây là bản nháp. Mô hình có thể bỏ sót việc, gán nhầm người hoặc hiểu sai thời hạn, nhất là khi họp dài hay nói chồng tiếng. Hãy kiểm tra lời gốc trước khi giao việc. "Mic" và "Hệ thống" là nguồn âm, không xác định danh tính người nói.
+
+## Chọn cách xử lý
+
+| Chế độ | Chép lời | Tổng hợp | Dữ liệu gửi đi khi xử lý |
+| --- | --- | --- | --- |
+| Mặc định | TinyASR tiếng Việt | Qwen3 4B trên máy | Không cần gửi nội dung họp |
+| CLI với `--local-only` | TinyASR tiếng Việt | Bỏ qua | Không cần gửi nội dung họp |
+| Tùy chọn `--codex` | TinyASR tiếng Việt | Codex CLI | Lời thoại, số thứ tự và nhãn nguồn gửi cho Codex |
+
+Ứng dụng Mac dùng VieNeu-TTS v3 Turbo, giọng Trúc Ly, để đọc kết quả đã tổng hợp. CLI chỉ ghi kết quả. Nếu mô hình trên máy gặp lỗi, TinyMeet giữ lại lời thoại và không tự chuyển sang Codex.
+
+## Cài đặt
+
+### 1. Chuẩn bị máy
+
+Dùng Mac Apple Silicon chạy macOS 15 trở lên với Xcode và bộ công cụ dòng lệnh. Kiểm tra `xcrun swiftc --version`. Các lệnh dưới đây dùng [Homebrew](https://brew.sh/) ở `/opt/homebrew`. Cần mạng cho lần tải mã nguồn, công cụ và mô hình.
+
+```sh
+brew install git node llvm@20 ffmpeg python@3.12
+```
+
+Cài Rust stable bằng [rustup](https://rustup.rs/) nếu chưa có. Mở terminal mới sau khi cài và kiểm tra bằng `rustup run stable cargo --version`. Nếu đã dùng rustup nhưng thiếu stable, chạy `rustup toolchain install stable`.
+
+### 2. Dựng ứng dụng
+
+```sh
+git clone https://github.com/thieung/tinymeet.git
+cd tinymeet
+zsh build.zsh
+```
+
+Trình dựng kiểm tra SHA-256 của gói Blood 0.0.28 tải về, lấy các phụ thuộc đã ghim trong [package.lock](package.lock), chạy kiểm thử và biên dịch TinyASR từ mã nguồn. Mô hình tiếng Việt và Silero VAD được đưa vào gói ứng dụng. Bản dựng ký ad hoc trên máy và được lưu ở `~/Applications/TinyMeet Blood.app`.
+
+Chỉ cần chép lời? Chuyển tới [CLI](#cli) và dùng `--local-only`. Để dùng tóm tắt và đọc thành tiếng, làm tiếp bước 3.
+
+### 3. Cài Qwen và Trúc Ly
+
+```sh
+brew install llama.cpp uv
+zsh install-offline.zsh
+open "$HOME/Applications/TinyMeet Blood.app"
+```
+
+Bước này cần khoảng 3,1 GiB cho mô hình và môi trường Python riêng tại `~/Library/Application Support/TinyMeet Blood`. Cần thêm dung lượng tạm khi tải và dung lượng cho bản ghi. Trình cài kiểm tra SHA-256 của Qwen, tải đúng phiên bản VieNeu và MOSS đã ghim. Không cần chạy máy chủ AI nền.
+
+## Dùng ứng dụng
+
+1. **Thử với file có sẵn.** Chọn **Nhập file** và mở một đoạn hội thoại tiếng Việt, ví dụ WAV, M4A hoặc MP4. TinyMeet dùng luồng âm thanh đầu tiên. Giữ file gốc để nghe lại.
+2. **Thêm từ chuyên ngành nếu cần.** Chọn thư mục dự án và thêm tên riêng, phân cách bằng dấu phẩy. Để trống ô **Dùng Codex tổng hợp đầu việc** nếu muốn xử lý trên máy.
+3. **Thu trực tiếp.** Sau khi mọi người đồng ý, chọn **Bắt đầu thu**. Trong **System Settings → Privacy & Security**, cho phép **Microphone** và **Screen & System Audio Recording** đối với TinyMeet Blood. Kiểm tra cả hai thanh mức âm. Nên dùng tai nghe để tránh tiếng vọng.
+4. **Kết thúc.** Chọn **Dừng và tạo biên bản**. Khi tổng hợp xong, Trúc Ly đọc tóm tắt và từng đầu việc cùng người nhận, hạn nếu có. Chọn **Dừng đọc** hoặc **Nghe tóm tắt và đầu việc** để điều khiển. Để tắt tự đọc, bỏ chọn **Tự đọc tóm tắt và đầu việc bằng giọng Trúc Ly** trong menu TinyMeet Blood.
+5. **Rà lại.** Chọn **Nghe lại** hoặc **Mở biên bản** và chọn thư mục chứa `meeting.json`. Mốc nghe bù độ lệch giữa hai kênh và phát sớm khoảng 350 ms. Dùng **Phát / Tạm dừng** trên thanh tiêu đề. Bắt đầu thu mới hay nghe âm thanh gốc sẽ dừng giọng đọc.
+
+### Từ vựng dự án
+
+TinyMeet tìm thuật ngữ trong README, CONTRIBUTING, glossary và Markdown dưới `docs/` hoặc `knowledge/`. CLI tìm dự án từ thư mục làm việc. Dùng `--no-project` để bỏ qua hoặc `--project` để chọn rõ thư mục. Khi danh sách dài, ứng dụng nghe mẫu trên máy để ưu tiên những từ liên quan.
+
+Bạn có thể tạo `.tinymeet/terms.txt` tại thư mục gốc của dự án. Mỗi dòng là một tên hoặc cụm từ. Dòng bắt đầu bằng `#` là chú thích.
+
+```text
+# Ví dụ
+An Nhiên
+WebKit
+kiểm thử hồi quy
+```
+
+Không đưa mật khẩu, token hoặc tài liệu nhạy cảm vào danh sách. Chỉ chọn dự án mà bạn được phép sử dụng.
+
+## CLI
+
+Chạy `./tinymeet-blood` từ thư mục repo, hoặc cài lệnh vào một thư mục thuộc PATH.
+
+```sh
+mkdir -p "$HOME/.local/bin"
+install -m 755 tinymeet-blood "$HOME/.local/bin/tinymeet-blood"
+tinymeet-blood --help
+```
+
+Nếu dùng fish và lệnh chưa có trong PATH, chạy `fish_add_path "$HOME/.local/bin"`. Ví dụ dưới đây dùng các đường dẫn minh họa. Thay bằng file và thư mục của bạn.
+
+```sh
+tinymeet-blood open
+tinymeet-blood vocab --project "$HOME/projects/demo"
+tinymeet-blood import "$HOME/Downloads/hop.m4a" --no-project --local-only
+tinymeet-blood import "$HOME/Downloads/hop.mp4" --project "$HOME/projects/demo" --terms "An Nhiên,WebKit"
+tinymeet-blood list
+tinymeet-blood latest
+```
+
+`import`, `analyze` và `recover` in đường dẫn đến `minutes.md`. Có thể dùng `--out DIR` để đổi thư mục cha. `list` và `latest` chỉ tìm trong thư mục mặc định. Ví dụ với **fish** để tổng hợp lại mà không chép lời lần nữa, rồi xuất HTML.
+
+```fish
+set minutes (tinymeet-blood latest)
+tinymeet-blood analyze "$minutes"
+tinymeet-blood review (tinymeet-blood latest) > "$HOME/Downloads/tinymeet-review.html"
+```
+
+`analyze` tạo bản mới. Nếu lần thu trước bị gián đoạn, giữ các file WAV và `capture.json` trong cùng thư mục. Thử khôi phục bằng `tinymeet-blood recover "/path/to/recording-folder"`. Kiểm tra cảnh báo nếu thiếu một kênh hoặc mốc đồng bộ.
+
+### Tùy chọn Codex CLI
+
+Đăng nhập bằng `codex login` và kiểm tra bằng `codex login status`. Nếu muốn dùng quyền truy cập trong gói ChatGPT, chọn đăng nhập ChatGPT và kiểm tra hạn mức trước khi chạy. Xem [xác thực Codex](https://learn.chatgpt.com/docs/auth) và [chạy Codex từ CLI](https://developers.openai.com/codex/noninteractive/).
+
+```fish
+tinymeet-blood analyze (tinymeet-blood latest) --codex
+```
+
+Lệnh trên gửi lời thoại của biên bản mới nhất cho Codex. Trong ứng dụng, ô Codex được lưu qua các lần mở. Bỏ chọn để quay lại Qwen. TinyMeet không tự mua thêm hạn mức. Phí và giới hạn phụ thuộc cách đăng nhập và cài đặt tài khoản. `--codex` không kết hợp với `--local-only`. Hiện chỉ có Qwen và Codex cho bước tổng hợp.
+
+## Dữ liệu và quyền riêng tư
+
+Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`. Hãy kiểm tra cài đặt đồng bộ Documents của macOS nếu bạn cần giữ dữ liệu trên một máy duy nhất.
+
+| Tệp | Nội dung |
+| --- | --- |
+| `minutes.md` | Bản nháp, công việc, quyết định, điều còn mở, lời thoại |
+| `transcript.md` | Lời thoại theo thời gian và kênh âm |
+| `meeting.json` | Câu, thời gian, nguồn, đường dẫn gốc, thuật ngữ, kết quả, cảnh báo |
+| `review.html` | Trang nghe lại cục bộ. Đặt cạnh file âm thanh hoặc dùng **Chọn lại** |
+| `mic.wav`, `system.wav`, `capture.json` | Hai kênh âm và thông tin đồng bộ khi thu trực tiếp |
+| `transcription.json` | Bản chép tạm để phục hồi khi bị ngắt giữa chừng |
+
+- Đọc `analysis` trong JSON khi tự động hóa. `complete` là đã tổng hợp, `local` là chỉ chép lời, `failed` là tổng hợp lỗi. Khi dùng Qwen thành công, `analysis` là `complete` và `engine` là `Qwen`. Không suy ra cuộc họp không có việc chỉ vì danh sách trống.
+- `items[].evidence` trỏ đến `segments` với số thứ tự bắt đầu từ 1. Kiểm tra cả `warnings`. Không nên chỉ dựa vào mã thoát của CLI.
+- ScreenCaptureKit lấy mic và âm thanh hệ thống, có thể bao gồm tiếng của ứng dụng khác. TinyMeet không lưu video màn hình. Tệp âm thanh nhập được tham chiếu ở vị trí gốc.
+- Tiến trình Qwen và VieNeu bị chặn truy cập mạng khi chạy. Nếu chọn Codex, TinyMeet không đính kèm bản ghi hay tài liệu dự án. Nội dung được nói trong cuộc họp vẫn có thể xuất hiện trong lời thoại gửi đi.
+- Các file đầu ra có thể chứa dữ liệu riêng tư. Kiểm tra trước khi chia sẻ, kể cả HTML và JSON. Khi báo lỗi, hãy dùng ví dụ giả lập.
+
+## Khắc phục sự cố
+
+| Triệu chứng | Cách xử lý |
+| --- | --- |
+| macOS từ chối thu sau khi dựng lại | Thoát app, kiểm tra đúng TinyMeet Blood trong cả hai mục quyền, tắt rồi bật lại quyền của app nếu cần, sau đó mở lại. |
+| Không chép được file | Kiểm tra `ffmpeg -version` và thử WAV hoặc M4A có giọng nói. Kiểm tra luồng âm đầu tiên của video. |
+| Có lời thoại nhưng chưa có tóm tắt | Kiểm tra `/opt/homebrew/bin/llama-completion`, chạy lại `zsh install-offline.zsh`, rồi chọn **Tổng hợp trên máy** hoặc chạy `analyze`. |
+| Không nghe Trúc Ly | Kiểm tra thiết bị đầu ra, tùy chọn tự đọc và trạng thái `complete`. Thử nút nghe tóm tắt. |
+| Mốc nghe không phát | Kiểm tra đường dẫn file gốc. Trong trình duyệt, chọn lại file nếu đã đổi vị trí. Trình duyệt và macOS có thể hỗ trợ các codec khác nhau. |
+| Trình dựng báo đã có app | Trình dựng không ghi đè. Dựng sang đường dẫn mới bằng `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. |
+
+## Phát triển và kiểm thử
+
+| Thành phần | Mã nguồn |
+| --- | --- |
+| Điều phối, lưu dữ liệu, kiểm tra dẫn chứng | [main.blood](main.blood), [model.blood](model.blood) |
+| Nguồn âm và từ vựng | [host.blood](host.blood), [vocab.blood](vocab.blood) |
+| Giao diện blood-web và HTML | [desktop.blood](desktop.blood), [pages.blood](pages.blood), [assets](assets/) |
+| Cửa sổ Mac, thu âm, phát giọng | [Bridge.swift](mac/Bridge.swift), [Capture.swift](mac/Capture.swift), [Reader.swift](mac/Reader.swift) |
+| Nhận dạng và mô hình cục bộ | [recognize.c](mac/recognize.c), [audio.zsh](assets/audio.zsh), [offline.py](assets/offline.py) |
+
+`zsh build.zsh` kiểm tra cú pháp JavaScript, chạy kiểm thử Python và Blood, dựng ứng dụng và kiểm tra chữ ký. Có thể đặt `BLOOD_BIN` và `BLOOD_CC` để chọn compiler. Để thử riêng phần xử lý biên bản, chạy `python3 -B tests/test_offline.py`.
+
+Để kiểm tra thủ công, nhập một file ngắn có hai người nhận hai việc và một hạn rõ ràng. Đối chiếu người, hạn, mốc và lời gốc. Thử dừng đọc rồi nghe lại. Kiểm tra riêng trường hợp không có đầu việc và trường hợp mất một nguồn thu.
+
+Để cập nhật, dựng sang đích mới, thoát ứng dụng cũ rồi thay gói trong `~/Applications/`. CLI tìm đúng đường dẫn này. Để gỡ, chuyển app, lệnh `~/.local/bin/tinymeet-blood` và thư mục mô hình vào Thùng rác. Giữ thư mục biên bản nếu còn cần.
+
+## Nguồn và giấy phép
+
+- [Blood](https://github.com/anomalyco/blood/releases/tag/v0.0.28) và [blood-web](https://github.com/anomalyco/blood-web/tree/423c15a8ccf97de23b2a6db472fd9088d42d9a9e) · [Giấy phép blood-web](blood-web-LICENSE)
+- [TinyASR](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) · [Giấy phép TinyASR](TinyASR-LICENSE) · [Giấy phép Silero VAD](Silero-LICENSE)
+- [Qwen3 4B Instruct GGUF](https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF), [llama.cpp](https://github.com/ggml-org/llama.cpp), [VieNeu-TTS](https://github.com/pnnbao97/VieNeu-TTS), [VieNeu v3 Turbo](https://huggingface.co/pnnbao-ump/VieNeu-TTS-v3-Turbo), [MOSS Audio Tokenizer](https://huggingface.co/OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano-ONNX)
+
+Mỗi thành phần bên thứ ba có điều khoản riêng. Hiện chưa có giấy phép riêng cho phần mã do dự án TinyMeet viết.

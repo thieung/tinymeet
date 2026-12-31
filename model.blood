@@ -1,0 +1,134 @@
+namespace tinymeet
+@derive(std.Json)
+priv struct Word { text: str, start: f64, end: f64 }
+@derive(std.Json)
+priv struct Track { source: str, words: Vec<Word> }
+@derive(std.Json)
+priv struct Segment { source: str, text: str, start: f64, end: f64, word_times: Vec<f64> = [] }
+@derive(std.Json)
+priv struct Vocab { project: Option<str>, terms: Vec<str>, documents: u64, candidates: u64 = 0, priority:u64 = 0 }
+@derive(std.Json)
+priv struct Item {
+    kind: str, quote: str, owner: Option<str>, due: Option<str>
+    source: str, time: str, start: f64, evidence: Vec<u64>
+}
+@derive(std.Json)
+priv struct Meeting {
+    inputs: Vec<Vec<std.json.Value>>
+    segments: Vec<Segment>
+    tracks: Vec<Track>
+    vocabulary: Vocab
+    warnings: Vec<str>
+    items: Vec<Item> = []
+    analysis: str = "local"
+    summary: str = ""
+    engine: str = ""
+    asr_seconds: f64 = 0.0
+    codex_seconds: f64 = 0.0
+}
+@derive(std.Json)
+priv struct Capture { mic: f64 = 0.0, system: f64 = 0.0, warning: str = "" }
+@derive(std.Json)
+priv struct Proposal { kind:str, text:str, owner:Option<str>, due:Option<str>, anchor:str, evidence:Vec<u64> }
+@derive(std.Json)
+priv struct Reply { items:Vec<Proposal>, summary:str = "" }
+priv fn pad(n:u64)->str { if n<10 { "0$n" } else { "$n" } }
+priv fn stamp(sec:f64)->str {
+    let n=std.num.max(0.0,sec).to_u64()
+    "${pad(n/3600)}:${pad(n/60%60)}:${pad(n%60)}"
+}
+priv fn segment(mut parts:Vec<Segment>, track:Track) {
+    let text=""
+    let times:Vec<f64> = []
+    let last:f64=0.0
+    for w in track.words {
+        if !times.is_empty() && (w.start-last>1.35 || times.len()>=65 || text.ends_with(".") || text.ends_with("!") || text.ends_with("?") || text.ends_with("…")) {
+            parts.push(Segment {source:track.source.clone(),text:text.clone(),start:times[0],end:last,word_times:times.clone()})
+            times.clear()
+            text=""
+        }
+        if !text.is_empty() { text.push(" ") }
+        text.push(w.text.trim())
+        times.push(w.start)
+        last=w.end
+    }
+    if times.len()>0 {
+        parts.push(Segment {source:track.source.clone(),text:move text,start:times[0],end:last,word_times:move times})
+    }
+}
+priv fn canonical(s:str)->str {
+    let out=std.text.lower(s.trim())
+    for token in [".",",",";",":","?","!","…","(",")","\"","“","”"] {out=out.replace(token," ")}
+    let clean=" "
+    for w in out.split(" ") {if !w.is_empty() {clean.push(w);clean.push(" ")}}
+    clean
+}
+priv fn grounded(candidate:Option<str>, text:str, who:bool)->Option<str> {
+    let .Some(value)=candidate else {return .None}
+    let s=canonical(value)
+    if s.len()<=1 || !canonical(text).contains(s) {return .None}
+    if who {
+        for w in ["anh","chị","tôi","em","bạn","mình","anh em","tụi em","mọi người","chúng ta","chúng tôi","nó","họ","thì","sẽ","anh ấy","chưa rõ"] {
+            if s.trim()==w {return .None}
+        }
+    }
+    .Some(value.trim())
+}
+priv fn locate(p:Segment,anchor:str)->f64 {
+    let text=std.text.lower(p.text)
+    let pos=text.find(std.text.lower(anchor.trim())) catch {_ => return p.start}
+    let n:u64=0
+    for i in 0..pos { if text.byte(i)==32u8 { n+=1 } }
+    if n<p.word_times.len() { p.word_times[n] } else {p.start}
+}
+priv fn verify_items(parts:Vec<Segment>, reply:Reply)->Option<Vec<Item>> {
+    let seen=Set.new<str>()
+    let rows:Vec<Item> = []
+    for p in reply.items {
+        if p.kind!="action" && p.kind!="decision" && p.kind!="open" {return .None}
+        if p.text.trim().is_empty() || p.evidence.is_empty() {return .None}
+        let text=""
+        for i in p.evidence {
+            if i==0 || i>parts.len() {return .None}
+            text.push(" ");text.push(parts[i-1].text)
+        }
+        if !seen.insert("${p.kind}:${canonical(p.text)}") {continue}
+        let first=parts[p.evidence[0]-1]
+        let cited = canonical(p.anchor).len()>1 && canonical(first.text).contains(canonical(p.anchor))
+        let kind = if cited {p.kind.clone()} else {"open"}
+        let start=locate(first,p.anchor)
+        let owner:Option<str> = if kind=="action" {grounded(p.owner,text,true)} else {.None}
+        let due:Option<str> = if kind=="action" {grounded(p.due,text,false)} else {.None}
+        rows.push(Item {kind:move kind,quote:if cited {p.text.trim()} else {"Cần kiểm tra lời gốc · ${p.text}"},owner:move owner,due:move due,source:first.source.clone(),time:stamp(start),start,evidence:p.evidence.clone()})
+    }
+    rows.sort_by { a,b => if a.start<b.start {.Less} else if a.start>b.start {.Greater} else {.Equal} }
+    .Some(move rows)
+}
+test "time and source" {
+    let p=Segment{source:"Mic",text:"Nhé, chị Lan sẽ thử.",start:0.0,end:3.0,word_times:[0.0,0.8,1.1,1.4,1.9]}
+    assert locate(p,"chị Lan")==0.8
+    assert stamp(3721.6)=="01:02:01"
+    assert grounded(.Some("anh Nam"),p.text,true).is_none()
+    assert grounded(.Some("Thì"),"thì thử",true).is_none()
+    assert grounded(.Some("Chị Lan"),p.text,true).is_some()
+}
+test "timings and segmentation" {
+    let t=Track {source:"Mic",words:[Word{text:"Một.",start:1.5,end:2.0},Word{text:"Hai",start:2.5,end:3.0}]}
+    let a:Vec<Segment> = []
+    segment(mut a,t)
+    assert a.len()==2 && a[1].start==2.5
+}
+test "out of range and unsupported evidence" {
+    let parts:Vec<Segment> = [Segment{source:"Mic",text:"Chưa chốt.",start:2.0,end:3.0}]
+    let prop=Proposal{kind:"action",text:"Triển khai",anchor:"triển khai",owner:.Some("Nam"),due:.None,evidence:[1]}
+    let .Some(found)=verify_items(parts,Reply{items:[prop.clone()]}) else {assert false;return}
+    assert found[0].kind=="open" && found[0].owner.is_none()
+    prop.evidence=[0]
+    assert verify_items(parts,Reply{items:[move prop]}).is_none()
+}
+test "punctuation cannot confirm a decision" {
+    let p:Vec<Segment> = [Segment{source:"Mic",text:"Chưa chốt.",start:0.1,end:3.1}]
+    let r=Reply{items:[Proposal{kind:"decision",text:"Chốt",anchor:"...",owner:.None,due:.None,evidence:[1]}]}
+    let .Some(rows)=verify_items(p,r) else {assert false;return}
+    assert rows[0].kind=="open"
+}

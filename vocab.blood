@@ -1,0 +1,283 @@
+namespace tinymeet
+
+// Host đã lọc file, front matter, code block, URL, bí mật; tiêu đề glossary và tên cần khóa phải được đưa vào `manual`.
+priv fn vocab_spoken() -> str { "API UI UX backend frontend design prototype report summary engine job workflow deployment service app mobile database migration cache server query request response timeout performance endpoint schema test bug ticket sprint release scope phase rollback review status retry log dashboard batch queue schedule sync integration module automation agent skill prompt model context tool CLI SDK MCP webhook event worker invoice rental contract refund reconciliation reconcile beneficiary mismatch payment balance account transfer deposit security IBAN billing order customer subscription checkout authentication authorization login data pipeline analytics validation audit notification business logic interface adapter import export routing gateway component feature browser package plugin recording audio transcript timestamp voice subtitle render timeline caption meeting debug roadmap support backlog issue build deploy update approve approval pending online offline manual automatic storage resource team owner lead channel feedback deadline branch production staging" }
+priv fn vocab_ignore() -> str { "the and for with this that but from using based when where each into you your can not use run has all any how more have which will are git docs code file files readme example only note path set via return local src package true false url http https markdown source section command install setup start build table contents version new add main name type list home test tests first read write what see them an or to it of is md sh env etc bin foo bar make public private index config get post put delete default vao tai trong voi khi anh nhu mot cua cho theo dung xem neu qua sau nam cac co hay noi bo phan can lam thu them ghi mau tren nay moi tuong ong dang auth key token secret password secrets credential credentials" }
+priv fn vocab_generic() -> str { "deployment command staging production branch checkout storage worker feature schema context log model integration migration review routing service release code package install version setup test data validation cache queue event database endpoint server sync request response operation adapter retry source build deploy repo skill" }
+priv fn vocab_phrases() -> Vec<str> {
+  ["security deposit", "rental invoice", "action item", "pull request", "unit test", "user flow", "test case", "voice over", "design system", "source code", "edge case"]
+}
+priv fn vocab_families() -> Vec<str> {
+  ["invoice rental contract refund reconciliation reconcile beneficiary mismatch payment balance transfer deposit iban billing security",
+    "api request response status engine job report summary dashboard frontend backend ui workflow schedule database query",
+    "audio recording voice subtitle caption timeline video render meeting transcript timestamp",
+    "sprint scope bug phase deadline team release approval support ticket backlog",
+    "agent skill prompt model mcp automation cli integration plugin sdk"]
+}
+priv fn vocab_lower(s: str) -> str { std.text.ascii_lower_str(s) }
+priv fn vocab_alpha(b: u8) -> bool { std.text.is_ascii_alpha(b) }
+priv fn vocab_upper(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+priv fn vocab_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn vocab_wordy(b: u8) -> bool { vocab_alpha(b) || vocab_digit(b) || b == '_' || b >= 128 }
+priv fn vocab_count(m: Map<str, u64>, key: str) -> u64 { m.lookup(key) ?? 0 }
+priv fn vocab_bump(mut m: Map<str, u64>, key: str) {
+  let n: u64 = vocab_count(m, key)
+  m.insert(key.clone(), n + 1)
+}
+priv fn vocab_extend(mut out: Vec<str>, xs: Vec<str>) { for i in 0..xs.len() { out.push(xs[i].clone()) } }
+priv fn vocab_fields(text: str) -> Vec<str> {
+  let raw = text.replace("\r", " ").replace("\t", " ").replace("\n", " ").split(" ")
+  let out: Vec<str> = []
+  for i in 0..raw.len() { if raw[i].len() > 0 { out.push(raw[i].clone()) } }
+  out
+}
+priv fn vocab_set(words: Vec<str>) -> Set<str> {
+  let out: Set<str> = Set.new()
+  for i in 0..words.len() { let _ = out.insert(vocab_lower(words[i])) }
+  out
+}
+priv fn vocab_chars(s: str) -> u64 {
+  let n: u64 = 0
+  for i in 0..s.len() { if s.byte(i) < 128 || s.byte(i) >= 192 { n += 1 } }
+  n
+}
+priv fn vocab_valid(word: str) -> bool {
+  if word.starts_with("/") || word.starts_with(".") { return false }
+  let digits: u64 = 0
+  let run: u64 = 0
+  for i in 0..word.len() {
+    let b = word.byte(i)
+    if !(vocab_wordy(b) || b == ' ' || b == '.' || b == '+' || b == '#' || b == '/' || b == '-') { return false }
+    digits = if vocab_digit(b) { digits + 1 } else { 0 }
+    if b < 128 || b >= 192 { run = if vocab_wordy(b) || b == '-' { run + 1 } else { 0 } }
+    if digits >= 6 || run >= 32 { return false }
+  }
+  let n = vocab_chars(word)
+  n > 1 && n <= 54
+}
+priv fn vocab_terms(text: str) -> Vec<str> {
+  let parts = text.replace(";", ",").replace("\n", ",").split(",")
+  let out: Vec<str> = []
+  for i in 0..parts.len() {
+    let word = std.text.join(vocab_fields(parts[i]), " ")
+    if vocab_valid(word) { out.push(move word) }
+  }
+  out
+}
+priv fn vocab_spaced(text: str) -> str {
+  let flat = text.replace("_", " ").replace("-", " ")
+  let out: str = ""
+  let start: u64 = 0
+  for i in 0..flat.len() {
+    if i > 0 && vocab_upper(flat.byte(i)) && vocab_alpha(flat.byte(i - 1)) && !vocab_upper(flat.byte(i - 1)) {
+      out.push(flat[start..i])
+      out.push(" ")
+      start = i
+    }
+  }
+  out.push(flat[start..flat.len()])
+  out
+}
+priv fn vocab_tokens(text: str, slash: bool) -> Vec<str> {
+  let out: Vec<str> = []
+  let start: u64 = 0
+  let clean: bool = true
+  for i in 0..=text.len() {
+    let b: u8 = if i < text.len() { text.byte(i) } else { ' ' }
+    if vocab_wordy(b) || (slash && b == '/') {
+      if !vocab_alpha(b) { clean = false }
+    } else {
+      if clean && i - start >= 2 && i - start <= 20 { out.push(text[start..i].clone()) }
+      start = i + 1
+      clean = true
+    }
+  }
+  out
+}
+priv fn vocab_has_phrase(text: str, phrase: str) -> bool {
+  let at: u64 = 0
+  while at < text.len() {
+    let hit: u64 = text.find_from(phrase, at) ?? text.len()
+    if hit == text.len() { return false }
+    let end = hit + phrase.len()
+    if (hit == 0 || !vocab_wordy(text.byte(hit - 1))) && (end == text.len() || !vocab_wordy(text.byte(end))) { return true }
+    at = hit + 1
+  }
+  false
+}
+priv fn vocab_uppers(w: str) -> u64 {
+  let n: u64 = 0
+  for i in 0..w.len() { if vocab_upper(w.byte(i)) { n += 1 } }
+  n
+}
+priv fn vocab_mixed(w: str) -> bool {
+  let last: u64 = 0
+  for i in 0..w.len() { if vocab_upper(w.byte(i)) { last = i } }
+  vocab_upper(w.byte(0)) && last >= 2 && last <= 9 && w.len() - last >= 3 && w.len() - last <= 10
+}
+// Giảm dần theo trọng số (< 1000000), giữ thứ tự gốc khi bằng nhau.
+priv fn vocab_ranked(items: Vec<str>, weights: Vec<u64>) -> Vec<str> {
+  let keys: Vec<u64> = []
+  for i in 0..items.len() { keys.push((1000000 - weights[i]) * 1000000 + i) }
+  keys.sort()
+  let out: Vec<str> = []
+  for i in 0..keys.len() { out.push(items[keys[i] % 1000000].clone()) }
+  out
+}
+priv fn vocab_by_count(m: Map<str, u64>) -> Vec<str> {
+  let names = m.keys_view().to_vec()
+  let weights: Vec<u64> = []
+  for i in 0..names.len() { weights.push(std.num.min(vocab_count(m, names[i]), 999999)) }
+  vocab_ranked(names, weights)
+}
+priv fn vocab_unique(picks: Vec<str>, cap: u64) -> Vec<str> {
+  let seen: Set<str> = Set.new()
+  let out: Vec<str> = []
+  let used: u64 = 0
+  for i in 0..picks.len() {
+    let key = vocab_lower(picks[i])
+    if !seen.contains(key) {
+      let n = vocab_chars(picks[i])
+      if out.len() >= cap || used + n > 990 { return out }
+      used += n + 2
+      let _ = seen.insert(move key)
+      out.push(picks[i].clone())
+    }
+  }
+  out
+}
+priv fn vocabulary(docs: Vec<str>, manual: str, project: str) -> Vec<str> {
+  let counts: Map<str, u64> = Map.new()
+  let forms: Map<str, u64> = Map.new()
+  let spread: Map<str, u64> = Map.new()
+  let phrases: Map<str, u64> = Map.new()
+  let mixed: Map<str, u64> = Map.new()
+  let known = vocab_phrases()
+  for d in 0..std.num.min(docs.len(), 128) {
+    let raw = vocab_tokens(docs[d], false)
+    for i in 0..raw.len() { if vocab_mixed(raw[i]) { vocab_bump(mut mixed, raw[i]) } }
+    let text = vocab_spaced(docs[d])
+    let low = vocab_lower(text)
+    for i in 0..known.len() { if vocab_has_phrase(low, known[i]) { vocab_bump(mut phrases, known[i]) } }
+    let tokens = vocab_tokens(text, true)
+    let once: Set<str> = Set.new()
+    for i in 0..tokens.len() {
+      let key = vocab_lower(tokens[i])
+      vocab_bump(mut forms, tokens[i])
+      vocab_bump(mut counts, key)
+      if once.insert(key.clone()) { vocab_bump(mut spread, key) }
+    }
+  }
+  let ignore = vocab_set(vocab_fields(vocab_ignore()))
+  let generic = vocab_set(vocab_fields(vocab_generic()))
+  let picks = vocab_terms(manual)
+  vocab_extend(mut picks, vocab_terms(project))
+  vocab_extend(mut picks, vocab_by_count(phrases))
+  let ids = vocab_by_count(mixed)
+  for i in 0..std.num.min(ids.len(), 8) {
+    if vocab_count(mixed, ids[i]) >= 4 && !ignore.contains(vocab_lower(ids[i])) { picks.push(ids[i].clone()) }
+  }
+  let words = vocab_fields(vocab_spoken())
+  let spoken: Vec<str> = []
+  let weights: Vec<u64> = []
+  for i in 0..words.len() {
+    let n = vocab_count(counts, vocab_lower(words[i]))
+    let bonus: u64 = if generic.contains(words[i]) { 0 } else { 500000 }
+    if n > 0 { spoken.push(words[i].clone()); weights.push(std.num.min(n, 499999) + bonus) }
+  }
+  let ranked = vocab_ranked(spoken, weights)
+  for i in 0..std.num.min(ranked.len(), 90) { picks.push(ranked[i].clone()) }
+  let names = forms.keys_view().to_vec()
+  names.sort()
+  let kept: Vec<str> = []
+  let scores: Vec<u64> = []
+  for i in 0..names.len() {
+    let w = names[i].clone()
+    let key = vocab_lower(w)
+    let n = vocab_count(forms, w)
+    let in_docs = vocab_count(spread, key)
+    let ups = vocab_uppers(w)
+    let title = ups == 1 && vocab_upper(w.byte(0)) && n >= 3 && n * 2 >= vocab_count(counts, key)
+    let wanted = ups == w.len() || title || (w.len() >= 6 && in_docs >= 2 && n >= 5)
+    if wanted && w.len() >= 3 && n >= 2 && !ignore.contains(key) { kept.push(move w); scores.push(in_docs * 1000 + std.num.min(n, 999)) }
+  }
+  vocab_extend(mut picks, vocab_ranked(kept, scores))
+  vocab_unique(picks, 100)
+}
+// Số byte khớp theo Ratcliff-Obershelp, tương đương SequenceMatcher.
+priv fn vocab_matched(a: str, a0: u64, a1: u64, b: str, b0: u64, b1: u64) -> u64 {
+  let best: u64 = 0
+  let x: u64 = a0
+  let y: u64 = b0
+  for i in a0..a1 {
+    for j in b0..b1 {
+      let k: u64 = 0
+      while i + k < a1 && j + k < b1 && a.byte(i + k) == b.byte(j + k) { k += 1 }
+      if k > best { best = k; x = i; y = j }
+    }
+  }
+  if best == 0 { return 0 }
+  best + vocab_matched(a, a0, x, b, b0, y) + vocab_matched(a, x + best, a1, b, y + best, b1)
+}
+priv fn vocab_score(term: str, heard: Map<str, u64>, families: Vec<Set<str>>) -> u64 {
+  let relation: u64 = 0
+  let parts = vocab_fields(term)
+  for i in 0..families.len() {
+    let inside: bool = true
+    for p in 0..parts.len() { if !families[i].contains(parts[p]) { inside = false } }
+    if inside && relation == 0 { relation = 5 - i }
+  }
+  let count = vocab_count(heard, term)
+  if count > 0 { return 6 + std.num.min(count, 4) + relation }
+  if term.len() <= 5 { return relation }
+  let words = heard.keys_view().to_vec()
+  for i in 0..words.len() {
+    let w = words[i].clone()
+    if w.byte(0) == term.byte(0) && w.byte(1) == term.byte(1) {
+      if vocab_matched(w, 0, w.len(), term, 0, term.len()) * 200 >= (w.len() + term.len()) * 69 { return 4 + relation }
+    }
+  }
+  relation
+}
+// Giới hạn cứng 26, kể cả khi preview rỗng hoặc manual dài hơn 26 mục.
+priv fn shortlist(terms: Vec<str>, manual: str, preview: str) -> Vec<str> {
+  if preview.trim().is_empty() || terms.len() <= 26 { return vocab_unique(terms, 26) }
+  let heard: Map<str, u64> = Map.new()
+  let tokens = vocab_tokens(vocab_lower(preview), false)
+  for i in 0..tokens.len() { vocab_bump(mut heard, tokens[i]) }
+  let all = vocab_families()
+  let active: Vec<str> = []
+  let weights: Vec<u64> = []
+  for i in 0..all.len() {
+    let keys = vocab_fields(all[i])
+    let sum: u64 = 0
+    for k in 0..keys.len() { sum += std.num.min(vocab_count(heard, keys[k]), 3) }
+    if sum >= 3 { active.push(all[i].clone()); weights.push(sum) }
+  }
+  let order = vocab_ranked(active, weights)
+  let families: Vec<Set<str>> = []
+  for i in 0..order.len() { families.push(vocab_set(vocab_fields(order[i]))) }
+  let locked = vocab_set(vocab_terms(manual))
+  let out: Vec<str> = []
+  let rest: Vec<str> = []
+  let scores: Vec<u64> = []
+  for i in 0..terms.len() {
+    let key = vocab_lower(terms[i])
+    if locked.contains(key) { out.push(terms[i].clone()) } else { rest.push(terms[i].clone()); scores.push(vocab_score(key, heard, families)) }
+  }
+  vocab_extend(mut out, vocab_ranked(rest, scores))
+  vocab_unique(out, 26)
+}
+test "vocabulary giữ tên riêng và xếp hạng thuật ngữ" {
+  let docs: Vec<str> = ["The API calls QuickBooks. QuickBooks QuickBooks QuickBooks", "Unit test for API"]
+  let got = vocabulary(docs, "Nguyễn Văn An, C++", "tinymeet")
+  assert std.text.join(got, "|") == "Nguyễn Văn An|C++|tinymeet|unit test|QuickBooks|API|test|Books|Quick"
+}
+test "shortlist khóa manual và ưu tiên từ nghe được" {
+  let terms: Vec<str> = []
+  for i in 0..30 { terms.push("filler $i") }
+  vocab_extend(mut terms, ["reconciliation", "invoice", "Nguyễn Văn An"])
+  let got = shortlist(terms, "Nguyễn Văn An", "invoice invoice refund reconcilation")
+  assert got.len() == 26
+  assert got[0] == "Nguyễn Văn An" && got[1] == "invoice" && got[2] == "reconciliation"
+}

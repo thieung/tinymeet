@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.thieung.tinymeet</string>
+<key>CFBundleExecutable</key><string>TinyMeet Blood</string>
+<key>CFBundleName</key><string>TinyMeet Blood</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>2.0</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
+<key>NSMicrophoneUsageDescription</key><string>Thu giọng của anh vào kênh mic sau khi anh bấm bắt đầu cuộc họp.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Thu tiếng cuộc họp từ âm thanh hệ thống của Mac.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Chỉ lấy âm thanh hệ thống qua ScreenCaptureKit để chép lời cuộc họp. Không lưu hình ảnh.</string>
+<key>NSDocumentsFolderUsageDescription</key><string>Lưu bản ghi và biên bản trong Documents/TinyMeet.</string>
+</dict></plist>

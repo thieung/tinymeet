@@ -1,0 +1,151 @@
+namespace tinymeet
+priv fn load(path:str)->str needs {std.sys.Fs} {
+    std.sys.Fs.read_text(path) catch {_ => ""}
+}
+priv fn exists(path:str)->bool needs {std.sys.Fs} {
+    std.sys.Fs.exists(path) catch {_ => false}
+}
+priv fn output(program:str,args:Vec<str>,cwd:str="",limit:u64=0)->Option<str> needs {std.sys.Process} {
+    let cmd=std.sys.command(program)
+    cmd.args=args.clone()
+    cmd.cwd=cwd.clone()
+    cmd.timeout_ns=limit*1000000000
+    let result=std.sys.Process.run(cmd) catch {_ => return .None}
+    .Some(result.stdout.clone())
+}
+priv fn path_or(path:str)->str needs {std.sys.Fs} {
+    std.sys.Fs.resolve(path) catch {_ => path.clone()}
+}
+priv fn auto_project()->str needs {std.sys.Fs,std.sys.Env} {
+    let root=path_or(".")
+    let home=std.sys.Env.var("HOME") ?? ""
+    while root!="/" && root!=home && root!="" {
+        for tag in [".git",".tinymeet/terms.txt","package.json","pyproject.toml","package.blood","Cargo.toml","go.mod"] {
+            if exists("$root/$tag") { return root }
+        }
+        root=std.path.parent(root) catch {_ => break}
+    }
+    ""
+}
+priv fn safe_read(root:str,file:str)->str needs {std.sys.Fs} {
+    if !file.starts_with("$root/") || path_or(file)!=file {return ""}
+    let st=std.sys.Fs.stat(file) catch {_ => return ""}
+    if st.kind!=.File || st.len>1500000 {return ""}
+    let data=std.sys.Fs.read_regular_bounded_nofollow(file,1500000) catch {_ => return ""}
+    let text=data.to_str() catch {_ => return ""}
+    if text.len()>49152 {text[0..text.floor_char_boundary(49152)].clone()} else {text}
+}
+priv fn blocked(name:str)->bool {
+    if name.starts_with(".") || name.starts_with("_") {return true}
+    for key in ["secret","private","auth","credential","env","interview","password","local","token","node_modules","vendor","backup","archive","customer","dist","logs","generated"] {
+        if name==key || name.starts_with("$key.") || name.starts_with("$key-") || name=="${key}s" {return true}
+    }
+    false
+}
+priv fn add_docs(root:str,path:str,depth:u64,mut docs:Vec<str>,mut visited:u64) needs {std.sys.Fs} {
+    if depth>3 || visited>=180 || docs.len()>=128 || path_or(path)!=path {return}
+    visited+=1
+    let rows=std.sys.Fs.list(path) catch {_ => return}
+    for entry in rows {
+        let name=std.text.ascii_lower_str(entry.name)
+        if blocked(name) {continue}
+        let file="$path/${entry.name}"
+        if entry.kind==.Dir {add_docs(root,file,depth+1,mut docs,mut visited)}
+        if entry.kind==.File && name.ends_with(".md") {
+            let data=safe_read(root,file)
+            if !data.is_empty() {docs.push(filtered(data))}
+        }
+        if docs.len()>=128 || visited>=180 {break}
+    }
+}
+priv fn scan(root:str,extra:str)->(Vocab,str) needs {std.sys.Fs} {
+    let docs:Vec<str> = []
+    let manual=extra.clone()
+    let name=std.path.file_name(root) catch {_ => ""}
+    if root!="" {
+        for line in safe_read(root,"$root/.tinymeet/terms.txt").lines() {
+            if !line.trim().starts_with("#") {manual.push(",$line")}
+        }
+        for key in ["README.md","README.vi.md","GLOSSARY.md","glossary.md","CONTRIBUTING.md"] {
+            let data=safe_read(root,"$root/$key")
+            if !data.is_empty() {docs.push(filtered(data))}
+        }
+        let visited:u64=0
+        for dir in ["docs","knowledge"] {add_docs(root,"$root/$dir",0,mut docs,mut visited)}
+    }
+    let terms=vocabulary(docs,manual,name)
+    let n=terms.len()
+    let project:Option<str> = if root=="" {.None} else {.Some(name.clone())}
+    (Vocab {project:move project,documents:docs.len(),candidates:n,terms:move terms,priority:manual.split(",").len()},move manual)
+}
+priv fn source(label:str,file:str,delta:f64)->Vec<std.json.Value> {
+    [std.json.Value.Str(label.clone()),std.json.Value.Str(file.clone()),std.json.Value.from_f64(delta)]
+}
+priv fn decode_audio(res:str,file:str,terms:str,start:str)->Option<Vec<Word>> needs {std.sys.Process} {
+    let .Some(raw)=output("/bin/zsh",["-f","$res/audio.zsh",file.clone(),terms.clone(),start.clone()]) else {return .None}
+    let words:Vec<Word> = []
+    for line in raw.lines() {
+        if line.trim().is_empty() {continue}
+        let batch:Vec<Word> = std.json.decode(line) catch {_ => return .None}
+        for w in batch {
+            if !w.text.trim().is_empty() && w.start>=0.0 && w.end>=w.start {words.push(w.clone())}
+        }
+    }
+    .Some(move words)
+}
+priv fn transcribe(res:str,inputs:Vec<Vec<std.json.Value>>,mut vocab:Vocab,manual:str)->Option<Meeting> needs {std.sys.Process,std.sys.Clock} {
+    let begin=std.sys.Clock.now()
+    if vocab.terms.len()>28 {
+        let sample=""
+        for src in inputs {
+            let file=src[1].as_str() ?? ""
+            let raw=output("/opt/homebrew/bin/ffprobe",["-v","error","-protocol_whitelist","file,pipe","-show_entries","format=duration","-of","csv=p=0",file.clone()],"",10) ?? ""
+            let length=std.num.parse_f64(raw.trim()) catch {_ => 0.0}
+            let positions:Vec<f64> = [0.0]
+            if length>420.0 {positions.push(length*0.48);positions.push(length*0.85)}
+            for at in positions {
+                if decode_audio(res,file,"","${at}") is .Some(words) {
+                    for w in words {sample.push(w.text);sample.push(" ")}
+                }
+            }
+        }
+        vocab.terms=shortlist(vocab.terms,"$manual,${vocab.project ?? ""}",sample)
+    }
+    let hints=std.text.join(vocab.terms,", ")
+    let parts:Vec<Segment> = []
+    let tracks:Vec<Track> = []
+    let warnings:Vec<str> = []
+    for src in inputs {
+        let label=src[0].as_str() ?? ""
+        let file=src[1].as_str() ?? ""
+        let delta=src[2].as_f64() ?? 0.0
+        let .Some(words)=decode_audio(res,file,hints,"") else {
+            warnings.push("Không giải mã được kênh $label. Kiểm tra file âm thanh.")
+            continue
+        }
+        for w in mut words {w.start+=delta;w.end+=delta}
+        if words.is_empty() {warnings.push("Không nhận diện được lời ở kênh $label.")}
+        let t=Track {source:label.clone(),words:move words}
+        segment(mut parts,t)
+        tracks.push(move t)
+    }
+    if parts.is_empty() {return .None}
+    parts.sort_by {a,b => if a.start<b.start {.Less} else if a.start>b.start {.Greater} else {.Equal}}
+    .Some(Meeting {inputs:inputs.clone(),segments:move parts,tracks:move tracks,vocabulary:vocab.clone(),warnings:move warnings,asr_seconds:(std.sys.Clock.now()-begin).to_f64()/1000000000.0})
+}
+
+priv fn filtered(data:str)->str {
+    let safe=""
+    let fence=false
+    let front=data.starts_with("---\n")
+    let first=true
+    for line in data.lines() {
+        if front { if !first && line.trim()=="---" {front=false};first=false;continue }
+        if line.trim().starts_with("\x60\x60\x60") {fence=!fence;continue}
+        if fence || line.len()>1600 || line.contains("://") || line.contains("@") {continue}
+        let low=std.text.ascii_lower_str(line)
+        if low.contains("secret") || low.contains("key:") || low.contains("credential") || low.contains("password") || low.contains("bearer") || low.contains("token") || low.contains(".env") {continue}
+        safe.push(line);safe.push("\n")
+    }
+    safe
+}
