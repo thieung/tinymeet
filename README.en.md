@@ -2,7 +2,7 @@
 
 **Vietnamese meeting notes with clickable audio evidence, built for Apple Silicon Macs.**
 
-[Tiếng Việt](README.md) · [Setup](#setup) · [Workflow](#workflow) · [Terminal](#terminal) · [Privacy](#privacy) · [Development](#development)
+[Tiếng Việt](README.md) · [Setup](#setup) · [Workflow](#workflow) · [Terminal](#terminal) · [Choose a CLI model](#choose-a-cli-model) · [Privacy](#privacy) · [Development](#development)
 
 TinyMeet records microphone and system audio on separate tracks or transcribes an existing file. It drafts a summary, decisions, open questions and action items. Select a timestamp to replay the original audio. The desktop app can also read the summary and assignments aloud in Vietnamese using the Trúc Ly voice.
 
@@ -85,18 +85,46 @@ If capture was interrupted, keep the WAV tracks and `capture.json` together and 
 | `--provider claude` | Claude Code with a Claude subscription | Same payload sent to Anthropic |
 | `--provider gemini` | Antigravity CLI with a Google account | Same payload sent to Google |
 
+### Choose a CLI model
+
 Install the chosen CLI in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Sign in with [Codex](https://learn.chatgpt.com/docs/auth) using `codex login`, [Claude Code](https://code.claude.com/docs/en/authentication) using `claude auth login`, or [Antigravity](https://antigravity.google/docs/cli/reference/) using `agy login`. Check the account with `codex login status`, `claude auth status` or `agy usage`.
 
 In the app, choose a provider and model before importing or recording. To reuse a saved transcript, open the meeting, return to the main window, change models and select **Tổng hợp lại với…**. The provider stays selected until changed or the app closes. Each analysis creates a separate result.
 
-The following fish examples send the same saved transcript to different providers. Only run the line for the service you intend to use.
+Use `--provider` to select a service and `--model` for an exact model ID. Both flags work with `import`, `analyze` and `recover`. Omit both for on-device Qwen, or use `--local-only` for transcription alone.
+
+**1. List models and check the input.** In fish, save the path once so repeated comparisons use the same transcript. Check the printed path before sending meeting content.
 
 ```fish
 tinymeet-blood models
 set minutes (tinymeet-blood latest)
+echo "$minutes"
+```
+
+**2. Pick one command.** Each command sends the transcript to the selected service and creates a new set of notes. No API key is required.
+
+**Claude Code · Sonnet**
+
+```fish
 tinymeet-blood analyze "$minutes" --provider claude --model sonnet
+```
+
+**Gemini · Neon High**
+
+```fish
 tinymeet-blood analyze "$minutes" --provider gemini --model gemini-4-neon-high
+```
+
+**Codex · GPT-6.3 Astra**
+
+```fish
 tinymeet-blood analyze "$minutes" --provider codex --model gpt-6.3-astra
+```
+
+**For a new recording**, choose a model at import time. This example transcribes locally and sends the transcript to Claude Opus.
+
+```fish
+tinymeet-blood import "$HOME/Downloads/meeting.m4a" --no-project --provider claude --model opus
 ```
 
 The model list is a supported catalog. Your plan and CLI version determine availability. The first entry is the default for each provider. `--codex` remains an alias for `--provider codex`. Neither provider nor model flags can be combined with `--local-only`.

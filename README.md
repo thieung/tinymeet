@@ -2,7 +2,7 @@
 
 **Biên bản cuộc họp tiếng Việt trên Mac, có mốc nghe lại từng đầu việc.**
 
-[English](README.en.md) · [Cài đặt](#cài-đặt) · [Dùng ứng dụng](#dùng-ứng-dụng) · [CLI](#cli) · [Dữ liệu và quyền riêng tư](#dữ-liệu-và-quyền-riêng-tư) · [Khắc phục sự cố](#khắc-phục-sự-cố)
+[English](README.en.md) · [Cài đặt](#cài-đặt) · [Dùng ứng dụng](#dùng-ứng-dụng) · [CLI](#cli) · [Chọn model qua CLI](#chọn-model-qua-cli) · [Dữ liệu và quyền riêng tư](#dữ-liệu-và-quyền-riêng-tư) · [Khắc phục sự cố](#khắc-phục-sự-cố)
 
 TinyMeet thu riêng mic và âm thanh hệ thống hoặc nhập file có sẵn. Sau cuộc họp, bạn có thể nghe Trúc Ly đọc tóm tắt, xem ai nhận việc gì và bấm mốc thời gian để nghe lại câu gốc. Ứng dụng và giao diện đều dùng tiếng Việt.
 
@@ -124,7 +124,7 @@ tinymeet-blood review (tinymeet-blood latest) > "$HOME/Downloads/tinymeet-review
 
 `analyze` tạo bản mới. Nếu lần thu trước bị gián đoạn, giữ các file WAV và `capture.json` trong cùng thư mục. Thử khôi phục bằng `tinymeet-blood recover "/path/to/recording-folder"`. Kiểm tra cảnh báo nếu thiếu một kênh hoặc mốc đồng bộ.
 
-### Dùng thuê bao qua CLI
+### Chọn model qua CLI
 
 TinyMeet luôn mở ở chế độ **Trên máy**. Khi chọn nhà cung cấp, ứng dụng nhớ model gần nhất của từng bên. Lựa chọn nhà cung cấp có hiệu lực cho đến khi bạn đổi hoặc thoát. Để thử model khác trên lời thoại đã lưu, mở biên bản, về cửa sổ chính, chọn model rồi bấm **Tổng hợp lại với…**. Bản mới được lưu riêng.
 
@@ -136,14 +136,40 @@ Cài CLI chính thức vào `~/.local/bin`, `/opt/homebrew/bin` hoặc `/usr/loc
 | [Claude Code](https://code.claude.com/docs/en/authentication) | `claude auth login` qua Claude, `claude auth status` | `opus`, `sonnet`, `haiku` |
 | [Gemini qua Antigravity](https://antigravity.google/docs/cli/reference/) | `agy login` qua Google, `agy usage`, `agy models` | `gemini-4-neon-high`, `gemini-4-carbon-high` |
 
-Ví dụ với fish. Chỉ chạy lệnh tương ứng với dịch vụ bạn muốn nhận lời thoại. Cố định đường dẫn trước khi chạy để so sánh nhiều model trên cùng đầu vào.
+Dùng `--provider` để chọn dịch vụ và `--model` để chọn đúng mã model trong danh sách. Hai tùy chọn này dùng được với `import`, `analyze` và `recover`. Bỏ cả hai để dùng Qwen trên máy. Muốn chỉ chép lời, dùng `--local-only`.
+
+**1. Xem danh sách và kiểm tra đầu vào.** Trong fish, lưu đường dẫn một lần để các lần so sánh dùng cùng bản chép lời. Kiểm tra đường dẫn trước khi gửi nội dung họp.
 
 ```fish
 tinymeet-blood models
 set minutes (tinymeet-blood latest)
-tinymeet-blood analyze "$minutes" --provider claude --model opus
+echo "$minutes"
+```
+
+**2. Chọn một lệnh.** Mỗi lệnh dưới đây gửi lời thoại cho đúng nhà cung cấp được chọn và tạo biên bản mới. Không cần nhập khóa API.
+
+**Claude Code · Sonnet**
+
+```fish
+tinymeet-blood analyze "$minutes" --provider claude --model sonnet
+```
+
+**Gemini · Neon High**
+
+```fish
 tinymeet-blood analyze "$minutes" --provider gemini --model gemini-4-neon-high
+```
+
+**Codex · GPT-6.3 Astra**
+
+```fish
 tinymeet-blood analyze "$minutes" --provider codex --model gpt-6.3-astra
+```
+
+**Với file mới**, có thể chọn model ngay khi nhập. Ví dụ sau chép lời trên máy rồi gửi lời thoại cho Claude Opus.
+
+```fish
+tinymeet-blood import "$HOME/Downloads/hop.m4a" --no-project --provider claude --model opus
 ```
 
 - `models` liệt kê cấu hình TinyMeet hỗ trợ. Khả năng dùng từng model phụ thuộc gói, phiên bản CLI và hạn mức. Bỏ `--model` để dùng mục đầu tiên của nhà cung cấp. `--codex` là tên tắt của `--provider codex`. Không kết hợp `--provider` hoặc `--model` với `--local-only`.
@@ -176,7 +202,7 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 | --- | --- |
 | macOS từ chối thu sau khi dựng lại | Thoát app, kiểm tra đúng TinyMeet Blood trong cả hai mục quyền, tắt rồi bật lại quyền của app nếu cần, sau đó mở lại. |
 | Không chép được file | Kiểm tra `ffmpeg -version` và thử WAV hoặc M4A có giọng nói. Kiểm tra luồng âm đầu tiên của video. |
-| Có lời thoại nhưng chưa có tóm tắt | Kiểm tra `/opt/homebrew/bin/llama-completion`, chạy lại `zsh install-offline.zsh`, rồi chọn **Tổng hợp trên máy** hoặc chạy `analyze`. |
+| Có lời thoại nhưng chưa có tóm tắt | Kiểm tra `/opt/homebrew/bin/llama-completion`, chạy lại `zsh install-offline.zsh`, rồi chọn **Trên máy** và tổng hợp lại hoặc chạy `analyze`. |
 | Không nghe Trúc Ly | Kiểm tra thiết bị đầu ra, tùy chọn tự đọc và trạng thái `complete`. Thử nút nghe tóm tắt. |
 | Mốc nghe không phát | Kiểm tra đường dẫn file gốc. Trong trình duyệt, chọn lại file nếu đã đổi vị trí. Trình duyệt và macOS có thể hỗ trợ các codec khác nhau. |
 | Trình dựng báo đã có app | Trình dựng không ghi đè. Dựng sang đường dẫn mới bằng `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. |
