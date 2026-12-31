@@ -1,0 +1,80 @@
+namespace tinymeet
+
+priv fn sample_item(kind:str,quote:str)->Item {
+    Item{kind:kind.clone(),quote:quote.clone(),owner:.None,due:.None,source:"Mic",start:0.0,time:"00:00:00",evidence:[1]}
+}
+test "narration orders summary and grounded metadata, excludes open questions" {
+    let action=sample_item("action","Kiểm tra giao diện")
+    action.owner=.Some("Anh Nam")
+    action.due=.Some("sáng mai")
+    let lines=narration("complete","Nhóm đã chọn giao diện mới.",[sample_item("open","Chờ xác nhận"),action.clone()])
+    assert lines.len()==2
+    assert lines[0].contains("giao diện mới")
+    assert !std.text.join(lines," ").contains("Chờ xác nhận")
+    assert lines[1].contains("Anh Nam") && lines[1].contains("sáng mai")
+}
+test "narration does not repeat names or deadlines" {
+    let action=sample_item("action","Anh Nam kiểm tra giao diện vào sáng mai.")
+    action.owner=.Some("Anh Nam")
+    action.due=.Some("sáng mai")
+    let lines=narration("complete","Nhóm đã chọn giao diện mới. ${action.quote}",[action.clone()])
+    let text=std.text.join(lines," ")
+    assert text.split("Anh Nam").len()==2 && text.split("sáng mai").len()==2
+}
+test "narrate decisions on legacy reports" {
+    let lines=narration("complete","",[sample_item("decision","Giữ bản cũ")])
+    assert lines[0].contains("Giữ bản cũ") && lines[1].contains("chưa nhận diện")
+}
+test "incomplete analysis is never read as empty" {
+    for state in ["failed","local",""] {assert narration(state,"",[]).is_empty()}
+}
+priv fn claim(name:str)->Proposal {
+    Proposal{kind:"action",owner:.Some(name.clone()),text:"Làm báo cáo",anchor:"làm",due:.None,evidence:[1]}
+}
+test "unconfirmed assignments lose ownership" {
+    let items:Vec<Proposal> = [claim("A"),claim("B")]
+    apply_verdict(mut items,[0,1],[2])
+    assert items[0].kind=="open" && items[0].owner.is_none()
+    assert items[1].kind=="action" && (items[1].owner ?? "")=="B"
+}
+test "delegating does not make someone a recipient" {
+    let parts:Vec<Segment> = [Segment{text:"Chị Lan giao cho Nam làm báo cáo.",source:"Mic",start:0.0,end:1.0}]
+    let a=claim("Lan")
+    let b=claim("Nam")
+    check_delegation(mut a,parts)
+    check_delegation(mut b,parts)
+    assert a.kind=="open" && a.owner.is_none()
+    assert b.kind=="action" && (b.owner ?? "")=="Nam"
+}
+test "delegation with ASR punctuation" {
+    for mark in [",","…",".","?"," —"] {
+        let a=claim("Lan")
+        check_delegation(mut a,[Segment{text:"Chị Lan giao cho$mark cứ giao cho một người làm.",source:"Mic",start:0.0,end:1.0}])
+        assert a.kind=="open" && a.owner.is_none()
+    }
+}
+test "batching, reverse context and evidence" {
+    let lines:Vec<str> = []
+    let parts:Vec<Segment> = []
+    let text=std.text.repeat("a",5000)
+    for i in 1..5 {
+        lines.push("[$i,\"Mic\",\"$text\"]")
+        parts.push(Segment{text:text.clone(),source:"Mic",start:0.0,end:1.0})
+    }
+    let groups=batches(lines)
+    assert groups.len()==2 && groups[0].len()==3 && groups[1].len()==1
+    for i in 0..3 {assert groups[0][i]==lines[i]}
+    assert groups[1][0]==lines[3]
+    let selected=Set.new<u64>()
+    let brief=brief_lines(lines,parts,mut selected) ?? []
+    assert brief.len()==4
+    for i in 0..4 {assert brief[i]==lines[3-i]}
+    let a=claim("A")
+    a.kind="decision"
+    a.evidence=[4,4]
+    let b=claim("B")
+    b.evidence=[8]
+    let items=valid_proposals([a.clone(),b.clone()],4)
+    assert items.len()==1 && items[0].kind=="decision"
+    assert items[0].evidence.len()==1 && items[0].evidence[0]==4
+}

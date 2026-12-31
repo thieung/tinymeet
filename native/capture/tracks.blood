@@ -1,0 +1,155 @@
+namespace capture
+
+priv struct Track {
+    path:str, output:Option<Obj> = .None, first:f64=0.0, frames:u64=0, peak:f64=0.0
+}
+@derive(std.Json)
+priv struct Sync { mic:f64, system:f64, warning:str }
+
+priv extern service PCM {
+    fn description(sample:Obj)->Option<Obj> = "CMSampleBufferGetFormatDescription"
+    fn frames(sample:Obj)->i64 = "CMSampleBufferGetNumSamples"
+    fn stamp(sample:Obj)->Time = "CMSampleBufferGetPresentationTimeStamp"
+    fn seconds(move t:Time)->f64 = "CMTimeGetSeconds"
+    fn valid(sample:Obj)->bool = "CMSampleBufferIsValid"
+    fn ready(sample:Obj)->bool = "CMSampleBufferDataIsReady"
+    fn copy(sample:Obj,offset:i32,count:i32,list:u64)->i32 = "CMSampleBufferCopyPCMDataIntoAudioBufferList"
+    fn zero(data:u64,value:i32,size:u64)->u64 = "memset"
+    @objc_class("AVAudioFormat") fn formats()->Obj
+    @objc_class("AVAudioFile") fn files()->Obj
+    @objc_class("AVAudioPCMBuffer") fn buffers()->Obj
+    @objc_class("NSMutableDictionary") fn dictionaries()->Obj
+    @objc_class("NSNumber") fn numbers()->Obj
+    @objc("initWithCMAudioFormatDescription:") fn format(c:Obj,description:Obj)->Option<Obj>
+    @objc("sampleRate") fn rate(format:Obj)->f64
+    @objc("channelCount") fn channels(format:Obj)->u32
+    @objc("commonFormat") fn common(format:Obj)->u64
+    @objc("isInterleaved") fn interleaved(format:Obj)->bool
+    @objc("numberWithDouble:") fn number(cls:Obj,n:f64)->Obj
+    @objc("setObject:forKey:") fn set(d:Obj,v:Obj,k:Obj)
+    @objc("initWithPCMFormat:frameCapacity:") fn buffer(o:Obj,format:Obj,frames:u32)->Option<Obj>
+    @objc("setFrameLength:") fn length(o:Obj,n:u32)
+    @objc("mutableAudioBufferList") fn mutableList(o:Obj)->u64
+    @objc("initForWriting:settings:commonFormat:interleaved:error:") fn writer(o:Obj,url:Obj,d:Obj,f:u64,inter:bool,e:u64)->Option<Obj>
+    @objc("processingFormat") fn processing(o:Obj)->Obj
+    @objc("isEqual:") fn equal(o:Obj,b:Obj)->bool
+    @objc("writeFromBuffer:error:") fn write(o:Obj,b:Obj,e:u64)->bool
+    @objc("floatChannelData") fn floats(o:Obj)->u64
+    @objc("int16ChannelData") fn shorts(o:Obj)->u64
+    @objc_class("AVURLAsset") fn assets()->Obj
+    @objc_class("AVAssetReader") fn readers()->Obj
+    @objc_class("AVAssetReaderTrackOutput") fn outputs()->Obj
+    @objc("URLAssetWithURL:options:") fn asset(c:Obj,url:Obj,opts:u64)->Obj
+    @objc("tracksWithMediaType:") fn tracks(asset:Obj,kind:Obj)->Obj
+    @objc("assetReaderWithAsset:error:") fn reader(c:Obj,asset:Obj,err:u64)->Option<Obj>
+    @objc("assetReaderTrackOutputWithTrack:outputSettings:") fn output(c:Obj,track:Obj,settings:u64)->Option<Obj>
+    @objc("addOutput:") fn add(reader:Obj,out:Obj)
+    @objc("startReading") fn start(reader:Obj)->bool
+    @objc("copyNextSampleBuffer") fn next(out:Obj)->Option<Obj>
+    fn release(o:Obj) = "CFRelease"
+}
+priv fn url(path:str)->Obj needs {Audio} {
+    provide {std.mem.Arena} {
+        let s=std.ffi.CStr.from_str(path) catch {std.Malformed {}=>c""}
+        Audio.file(Audio.urls(),Audio.string(Audio.strings(),s))
+    }
+}
+priv fn option(d:Obj,key:std.ffi.CStr,value:f64) needs {Audio,PCM} {
+    PCM.set(d,PCM.number(PCM.numbers(),value),Audio.string(Audio.strings(),key))
+}
+priv fn writer(path:str,format:Obj)->Option<Obj> needs {Audio,PCM} {
+    let d=Audio.new(PCM.dictionaries())
+    defer Audio.release(d)
+    option(d,c"AVFormatIDKey",1819304813.0)
+    option(d,c"AVSampleRateKey",PCM.rate(format))
+    option(d,c"AVNumberOfChannelsKey",PCM.channels(format).to_f64())
+    option(d,c"AVLinearPCMBitDepthKey",16.0)
+    option(d,c"AVLinearPCMIsFloatKey",0.0)
+    option(d,c"AVLinearPCMIsBigEndianKey",0.0)
+    option(d,c"AVLinearPCMIsNonInterleaved",0.0)
+    PCM.writer(Audio.alloc(PCM.files()),url(path),d,PCM.common(format),PCM.interleaved(format),0)
+}
+priv fn silence(out:Obj,format:Obj,frames:u64) ->bool needs {Audio,PCM,std.Unsafe} {
+    let .Some(buf)=PCM.buffer(Audio.alloc(PCM.buffers()),format,8192) else {return false}
+    defer Audio.release(buf)
+    PCM.length(buf,8192)
+    // Darwin arm64 AudioBufferList has an 8-byte header and 16-byte AudioBuffer entries.
+    let list=PCM.mutableList(buf)
+    if list==0 {return false}
+    let count=std.ffi.Ptr.from_raw<u32>(list).read().to_u64()
+    if count==0 || count>PCM.channels(format).to_u64() {return false}
+    for i in 0..count {
+        let size=std.ffi.Ptr.from_raw<u32>(list+12+i*16).read().to_u64()
+        let data=std.ffi.Ptr.from_raw<u64>(list+16+i*16).read()
+        if data==0 {return false}
+        let _=PCM.zero(data,0,size)
+    }
+    let left=frames
+    while left>0 {
+        let n=std.num.min(left,8192)
+        PCM.length(buf,n.to_u32())
+        if !PCM.write(out,buf,0) {return false}
+        left-=n
+    }
+    true
+}
+priv fn peak(buf:Obj,n:u64)->f64 needs {PCM,std.Unsafe} {
+    let fp=PCM.floats(buf)
+    let ip=PCM.shorts(buf)
+    let level:f64=0.0
+    if fp!=0 {
+        let p=std.ffi.Ptr.from_raw<f32>(std.ffi.Ptr.from_raw<u64>(fp).read())
+        for i in 0..n {level=std.num.max(level,p.read_at(i).to_f64().abs())}
+    } else if ip!=0 {
+        let p=std.ffi.Ptr.from_raw<i16>(std.ffi.Ptr.from_raw<u64>(ip).read())
+        for i in 0..n {level=std.num.max(level,p.read_at(i).to_f64().abs()/32768.0)}
+    }
+    level.sqrt()
+}
+priv fn append(mut track:Track,sample:Obj,time:f64)->bool needs {Audio,PCM,std.Unsafe} {
+    if !PCM.valid(sample) || !PCM.ready(sample) {return true}
+    let frames=PCM.frames(sample)
+    if frames<=0 {return true}
+    if frames>2147483647 || !time.is_finite() {return false}
+    let .Some(desc)=PCM.description(sample) else {return false}
+    let .Some(format)=PCM.format(Audio.alloc(PCM.formats()),desc) else {return false}
+    defer Audio.release(format)
+    let .Some(buf)=PCM.buffer(Audio.alloc(PCM.buffers()),format,frames.to_u32()) else {return false}
+    defer Audio.release(buf)
+    PCM.length(buf,frames.to_u32())
+    if PCM.copy(sample,0,frames.to_i32(),PCM.mutableList(buf))!=0 {return false}
+    if track.output.is_none() {
+        track.output=writer(track.path,format)
+        track.first=time
+    }
+    let .Some(out)=track.output else {return false}
+    if !PCM.equal(PCM.processing(out),format) {return false}
+    let rate=PCM.rate(format)
+    let missing=((time-track.first)*rate).round()-track.frames.to_f64()
+    if missing>rate*0.12 {
+        if missing>=rate*3600.0 || !silence(out,format,missing.to_u64()) {return false}
+        track.frames+=missing.to_u64()
+    }
+    if !PCM.write(out,buf,0) {return false}
+    track.peak=std.num.max(track.peak,peak(buf,frames.to_u64()))
+    track.frames+=frames.to_u64()
+    true
+}
+priv fn drain(mut track:Track,queue:Obj) ->bool needs {Audio,PCM,std.Unsafe} {
+    defer Audio.clear(queue)
+    for i in 0..Audio.count(queue) {
+        let buf=Audio.at(queue,i)
+        if !append(mut track,buf,PCM.seconds(PCM.stamp(buf))) {return false}
+    }
+    true
+}
+priv fn finish(mic:Track,system:Track,dir:str,warning:str)->u8 needs {Audio,std.sys.Fs} {
+    if mic.output is .Some(o) {Audio.release(o)}
+    if system.output is .Some(o) {Audio.release(o)}
+    if mic.frames==0 && system.frames==0 {return 4u8}
+    let both=mic.frames>0 && system.frames>0
+    let delta=if both {mic.first-system.first} else {0.0}
+    let sync=Sync{mic:std.num.max(delta,0.0),system:std.num.max(-delta,0.0),warning:warning.clone()}
+    std.sys.Fs.write_atomic("$dir/capture.json",std.json.encode(sync)) catch {std.sys.IoError {}=>return 5u8}
+    0u8
+}

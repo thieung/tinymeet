@@ -1,0 +1,149 @@
+namespace capture
+@derive(Copy) @repr(transparent)
+priv struct Obj { priv raw:u64 }
+@derive(Copy) @repr(C)
+priv struct Time { value:i64, scale:i32, flags:u32, epoch:i64 }
+
+priv extern service Audio {
+    fn pool()->u64 = "objc_autoreleasePoolPush"
+    fn drain(p:u64) = "objc_autoreleasePoolPop"
+    fn parent()->i32 = "getppid"
+    fn mask(mode:u16)->u16 = "umask"
+    fn sel(s:std.ffi.CStr)->u64 = "sel_registerName"
+    fn subclass(base:Obj,s:std.ffi.CStr,size:u64)->Obj = "objc_allocateClassPair"
+    fn register(cls:Obj) = "objc_registerClassPair"
+    fn method(cls:Obj,sel:u64,imp:u64,types:std.ffi.CStr)->bool = "class_addMethod"
+    fn protocol(name:std.ffi.CStr)->u64 = "objc_getProtocol"
+    fn conform(cls:Obj,p:u64)->bool = "class_addProtocol"
+    fn associate(o:Obj,k:u64,v:u64,policy:u64) = "objc_setAssociatedObject"
+    fn lookup(o:Obj,k:u64)->u64 = "objc_getAssociatedObject"
+    @c_symbol("tm_sample") fn sample()->std.ffi.CFn<fn(u64,u64,u64,u64,i64) -> ()>
+    @objc("stream:didOutputSampleBuffer:ofType:") fn deliver(d:Obj,stream:u64,buf:Obj,kind:i64)
+    @c_symbol("tm_error") fn error()->std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @c_symbol("_dispatch_main_q") fn queue()->std.ffi.Ptr<u8>
+    @objc_class("NSObject") fn objects()->Obj
+    @objc_class("NSMutableArray") fn arrays()->Obj
+    @objc_class("NSString") fn strings()->Obj
+    @objc_class("NSURL") fn urls()->Obj
+    @objc_class("AVCaptureDevice") fn devices()->Obj
+    @objc_class("SCShareableContent") fn contents()->Obj
+    @objc_class("SCStreamConfiguration") fn configs()->Obj
+    @objc_class("SCContentFilter") fn filters()->Obj
+    @objc_class("SCStream") fn streams()->Obj
+    @objc("new") fn new(c:Obj)->Obj
+    @objc("alloc") fn alloc(c:Obj)->Obj
+    @objc("release") fn release(o:Obj)
+    @objc("stringWithUTF8String:") fn string(cls:Obj,s:std.ffi.CStr)->Obj
+    @objc("fileURLWithPath:") fn file(cls:Obj,path:Obj)->Obj
+    @objc("array") fn array(cls:Obj)->Obj
+    @objc("firstObject") fn first(items:Obj)->Option<Obj>
+    @objc("addObject:") fn add(items:Obj,v:Obj)
+    @objc("removeAllObjects") fn clear(items:Obj)
+    @objc("count") fn count(items:Obj)->u64
+    @objc("objectAtIndex:") fn at(items:Obj,i:u64)->Obj
+    @objc_block("once") fn accessBlock(f:bool -> ())->objc.OnceBlock<fn(bool) -> ()>
+    @objc_block("once") fn contentBlock(f:(u64,u64) -> ())->objc.OnceBlock<fn(u64,u64) -> ()>
+    @objc_block("once") fn completion(f:u64 -> ())->objc.OnceBlock<fn(u64) -> ()>
+    @objc("requestAccessForMediaType:completionHandler:") fn request(c:Obj,media:Obj,b:objc.OnceBlock<fn(bool) -> ()>)
+    @objc("getShareableContentExcludingDesktopWindows:onScreenWindowsOnly:completionHandler:") fn content(c:Obj,exclude:bool,only:bool,b:objc.OnceBlock<fn(u64,u64) -> ()>)
+    @objc("displays") fn displays(o:Obj)->Obj
+    @objc("setCapturesAudio:") fn capture(o:Obj,yes:bool)
+    @objc("setCaptureMicrophone:") fn microphone(o:Obj,yes:bool)
+    @objc("setExcludesCurrentProcessAudio:") fn exclude(o:Obj,yes:bool)
+    @objc("setSampleRate:") fn rate(o:Obj,hz:i64)
+    @objc("setChannelCount:") fn channels(o:Obj,n:i64)
+    @objc("setWidth:") fn width(o:Obj,n:u64)
+    @objc("setHeight:") fn height(o:Obj,n:u64)
+    @objc("setMinimumFrameInterval:") fn interval(o:Obj,move time:Time)
+    @objc("initWithDisplay:excludingWindows:") fn filter(o:Obj,display:Obj,windows:Obj)->Obj
+    @objc("initWithFilter:configuration:delegate:") fn stream(o:Obj,filter:Obj,config:Obj,d:Obj)->Option<Obj>
+    @objc("addStreamOutput:type:sampleHandlerQueue:error:") fn listen(o:Obj,d:Obj,kind:i64,queue:u64,err:u64)->bool
+    @objc("startCaptureWithCompletionHandler:") fn start(o:Obj,b:objc.OnceBlock<fn(u64) -> ()>)
+    @objc("stopCaptureWithCompletionHandler:") fn stop(o:Obj,b:objc.OnceBlock<fn(u64) -> ()>)
+    fn poll(mode:Obj,seconds:f64,once:bool)->i32 = "CFRunLoopRunInMode"
+}
+priv fn pump() needs {Audio} {
+    let _=Audio.poll(Audio.string(Audio.strings(),c"kCFRunLoopDefaultMode"),0.02,true)
+}
+// Output callbacks and draining are serialized on the main dispatch queue.
+// SCStreamOutputType audio = 1, microphone = 2. No screen output is registered.
+priv fn samples(d:Obj,mic:bool)->Obj needs {Audio} {
+    Obj{raw:Audio.lookup(d,Audio.sel(if mic {c"tmMic"} else {c"tmSystem"}))}
+}
+@c_fn("tm_sample")
+pub fn sample(d:u64,_cmd:u64,_stream:u64,buf:u64,kind:i64) {
+    provide {Audio} {
+        if (kind==1 || kind==2) && buf!=0 {
+            Audio.add(samples(Obj{raw:d},kind==2),Obj{raw:buf})
+        }
+    }
+}
+@c_fn("tm_error")
+pub fn failed(d:u64,_cmd:u64,_stream:u64,_err:u64) {
+    provide {Audio} {Audio.associate(Obj{raw:d},Audio.sel(c"tmFailure"),d,0)}
+}
+priv fn delegate()->Obj needs {Audio} {
+    let cls=Audio.subclass(Audio.objects(),c"TinyMeetAudio",0)
+    let _=Audio.conform(cls,Audio.protocol(c"SCStreamOutput"))
+    let _=Audio.conform(cls,Audio.protocol(c"SCStreamDelegate"))
+    let _=Audio.method(cls,Audio.sel(c"stream:didOutputSampleBuffer:ofType:"),Audio.sample().raw(),c"v@:@^vq")
+    let _=Audio.method(cls,Audio.sel(c"stream:didStopWithError:"),Audio.error().raw(),c"v@:@@")
+    Audio.register(cls)
+    let d=Audio.new(cls)
+    Audio.associate(d,Audio.sel(c"tmMic"),Audio.array(Audio.arrays()).raw,1)
+    Audio.associate(d,Audio.sel(c"tmSystem"),Audio.array(Audio.arrays()).raw,1)
+    d
+}
+// Blocks may finish off-thread. Publish a single retained object atomically.
+priv fn signal(d:Obj,key:std.ffi.CStr,result:u64) needs {Audio} {
+    Audio.associate(d,Audio.sel(key),if result==0 {d.raw} else {result},769)
+}
+priv fn wait(d:Obj,key:std.ffi.CStr,seconds:u64)->u64 needs {Audio,std.sys.Clock} {
+    let start=std.sys.Clock.now()
+    loop {
+        let value=Audio.lookup(d,Audio.sel(key))
+        if value!=0 {return value}
+        if std.sys.Clock.now()-start>seconds*1000000000 {return d.raw}
+        pump()
+    }
+}
+priv fn open(d:Obj)->Option<Obj> needs {Audio,objc.BlockRuntime,std.sys.Clock} {
+    let access=Audio.accessBlock() {ok=>signal(d,c"tmAllowed",if ok {Audio.objects().raw} else {0})}
+    Audio.request(Audio.devices(),Audio.string(Audio.strings(),c"soun"),access)
+    objc.once_block_release(move access)
+    if wait(d,c"tmAllowed",120)==d.raw {return .None}
+    let content=Audio.contentBlock() {value,_err=>signal(d,c"tmContent",value)}
+    Audio.content(Audio.contents(),true,true,content)
+    objc.once_block_release(move content)
+    let raw=wait(d,c"tmContent",120)
+    if raw==d.raw {return .None}
+    let .Some(display)=Audio.first(Audio.displays(Obj{raw})) else {return .None}
+    let cfg=Audio.new(Audio.configs())
+    defer Audio.release(cfg)
+    Audio.capture(cfg,true)
+    Audio.microphone(cfg,true)
+    Audio.exclude(cfg,true)
+    Audio.rate(cfg,16000)
+    Audio.channels(cfg,1)
+    Audio.width(cfg,2)
+    Audio.height(cfg,2)
+    Audio.interval(cfg,Time{value:600,scale:600,flags:1,epoch:0})
+    let filter=Audio.filter(Audio.alloc(Audio.filters()),display,Audio.array(Audio.arrays()))
+    defer Audio.release(filter)
+    let .Some(stream)=Audio.stream(Audio.alloc(Audio.streams()),filter,cfg,d) else {return .None}
+    if !Audio.listen(stream,d,1,Audio.queue().raw(),0) || !Audio.listen(stream,d,2,Audio.queue().raw(),0) {
+        Audio.release(stream)
+        return .None
+    }
+    let start=Audio.completion() {err=>signal(d,c"tmStarted",if err==0 {Audio.objects().raw} else {0})}
+    Audio.start(stream,start)
+    objc.once_block_release(move start)
+    if wait(d,c"tmStarted",30)==d.raw {Audio.release(stream);return .None}
+    .Some(stream)
+}
+priv fn stop(stream:Obj,d:Obj)->bool needs {Audio,objc.BlockRuntime,std.sys.Clock} {
+    let finish=Audio.completion() {err=>signal(d,c"tmStopped",if err==0 {Audio.objects().raw} else {0})}
+    Audio.stop(stream,finish)
+    objc.once_block_release(move finish)
+    wait(d,c"tmStopped",15)!=d.raw
+}

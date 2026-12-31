@@ -1,0 +1,108 @@
+namespace voice
+
+// VieNeu publishes its ONNX inference API as a CPython extension package.
+// This single-use worker loads that package in isolated mode. It never evaluates source.
+priv extern service Py {
+    fn symbol(handle:i64,key:std.ffi.CStr)->u64 = "dlsym"
+    fn decode(text:std.ffi.CStr,size:u64)->u64 = "Py_DecodeLocale"
+    fn program(name:u64) = "Py_SetProgramName"
+    fn initialize(signals:i32) = "Py_InitializeEx"
+    fn module(name:std.ffi.CStr)->u64 = "PyImport_ImportModule"
+    fn attr(obj:u64,name:std.ffi.CStr)->u64 = "PyObject_GetAttrString"
+    fn string(value:std.ffi.CStr)->u64 = "PyUnicode_FromString"
+    fn number(value:f64)->u64 = "PyFloat_FromDouble"
+    fn integer(value:i64)->u64 = "PyLong_FromLong"
+    fn dict()->u64 = "PyDict_New"
+    fn set(obj:u64,key:std.ffi.CStr,value:u64)->i32 = "PyDict_SetItemString"
+    fn tuple(size:i64)->u64 = "PyTuple_New"
+    fn item(obj:u64,i:i64,value:u64)->i32 = "PyTuple_SetItem"
+    fn call(fnptr:u64,args:u64,opts:u64)->u64 = "PyObject_Call"
+    fn count(obj:u64)->i64 = "PyObject_Length"
+    fn truth(obj:u64)->i32 = "PyObject_IsTrue"
+    fn drop(obj:u64) = "Py_DecRef"
+    fn retain(obj:u64) = "Py_IncRef"
+}
+priv fn string(value:str)->u64 needs {Py,std.mem.Arena} {
+    let cstr=std.ffi.CStr.from_str(value) catch {std.Malformed {}=>return 0}
+    Py.string(cstr)
+}
+priv fn put(obj:u64,key:std.ffi.CStr,value:u64)->bool needs {Py} {
+    if value==0 {return false}
+    defer Py.drop(value)
+    Py.set(obj,key,value)==0
+}
+// Arguments are borrowed. Release the result after use.
+priv fn call(obj:u64,name:std.ffi.CStr,args:Vec<u64>,opts:u64=0)->u64 needs {Py} {
+    if obj==0 {return 0}
+    let f=Py.attr(obj,name)
+    if f==0 {return 0}
+    defer Py.drop(f)
+    let tuple=Py.tuple(args.len().to_i64())
+    if tuple==0 {return 0}
+    defer Py.drop(tuple)
+    for i in 0..args.len() {
+        if args[i]==0 {return 0}
+        Py.retain(args[i])
+        if Py.item(tuple,i.to_i64(),args[i])!=0 {return 0}
+    }
+    Py.call(f,tuple,opts)
+}
+priv fn render(tts:u64,np:u64,opts:u64,text:str,path:str)->bool needs {Py,std.mem.Arena} {
+    if !put(opts,c"text",string(text)) {return false}
+    let audio=call(tts,c"infer",[],opts)
+    if audio==0 {return false}
+    defer Py.drop(audio)
+    if Py.count(audio)<2400 {return false}
+    let finite=call(np,c"isfinite",[audio])
+    if finite==0 {return false}
+    defer Py.drop(finite)
+    let all=call(finite,c"all",[])
+    if all==0 {return false}
+    defer Py.drop(all)
+    if Py.truth(all)!=1 {return false}
+    let target=string(path)
+    if target==0 {return false}
+    defer Py.drop(target)
+    let saved=call(tts,c"save",[audio,target])
+    if saved==0 {return false}
+    Py.drop(saved)
+    true
+}
+priv fn run(args:Vec<str>)->u8 needs {Py,std.Unsafe,std.sys.Fs,std.mem.Arena} {
+    if args.len()!=2 {return 2u8}
+    let folder=args[1].clone()
+    let script=std.sys.Fs.read_text("$folder/script.json") catch {std.sys.IoError {}=>return 2u8, std.Malformed {}=>return 2u8}
+    let lines:Vec<str> = std.json.decode(script) catch {std.json.Bad {}=>return 2u8}
+    if lines.is_empty() {return 2u8}
+    let interpreter=std.ffi.CStr.from_str(args[0]) catch {std.Malformed {}=>return 2u8}
+    let path=Py.decode(interpreter,0)
+    if path==0 {return 3u8}
+    for flag in [c"Py_IsolatedFlag",c"Py_IgnoreEnvironmentFlag",c"Py_NoUserSiteDirectory",c"Py_DontWriteBytecodeFlag"] {
+        let addr=Py.symbol(-2,flag)
+        if addr==0 {return 3u8}
+        std.ffi.MutPtr.from_raw<i32>(addr).write(1)
+    }
+    Py.program(path)
+    Py.initialize(0)
+    let lib=Py.module(c"vieneu")
+    let np=Py.module(c"numpy")
+    let config=Py.dict()
+    if lib==0 || np==0 || config==0 {return 4u8}
+    if !put(config,c"mode",Py.string(c"v3turbo")) || !put(config,c"backend",Py.string(c"onnx"))
+        || !put(config,c"device",Py.string(c"cpu")) || !put(config,c"precision",Py.string(c"fp32"))
+        || !put(config,c"threads",Py.integer(5)) {return 4u8}
+    let tts=call(lib,c"Vieneu",[],config)
+    let name=string("Trúc Ly")
+    let voice=call(tts,c"get_preset_voice",[name])
+    let opts=Py.dict()
+    if opts==0 || !put(opts,c"voice",voice) || !put(opts,c"max_chars",Py.integer(175))
+        || !put(opts,c"temperature",Py.number(0.65)) {return 5u8}
+    for i in 0..lines.len() {
+        if !render(tts,np,opts,lines[i],"$folder/$i.wav") {return 6u8}
+        std.sys.Fs.write_atomic("$folder/ready","${i+1}") catch {std.sys.IoError {}=>return 7u8}
+    }
+    0u8
+}
+pub fn main()->u8 {
+    provide {std.Unsafe, std.sys.Host,Py,std.mem.Arena} {run(std.os.args())}
+}

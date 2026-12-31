@@ -1,0 +1,59 @@
+namespace asr
+
+// Link the pinned TinyASR C ABI. Each file owns a decoder and borrows its model.
+priv extern service Asr {
+    fn load(path:std.ffi.CStr,vad:std.ffi.CStr,@ptr mut error:[u8],size:u64)->u64 = "tinyasr_load_file"
+    fn threads(model:u64,count:u32) = "tinyasr_set_threads"
+    fn decoder(model:u64,language:std.ffi.CStr,beam:u32,@ptr mut error:[u8],size:u64)->u64 = "tinyasr_file_new"
+    fn context(file:u64,terms:std.ffi.CStr,description:u64,caption:u64,score:f32) = "tinyasr_file_set_context"
+    fn push(file:u64,@ptr data:[u8],frames:u64) = "tinyasr_file_push"
+    fn next(file:u64)->Option<std.ffi.CStr> = "tinyasr_file_next"
+    fn finish(file:u64) = "tinyasr_file_finish"
+    fn close(file:u64) = "tinyasr_file_free"
+    fn free(model:u64) = "tinyasr_free"
+    fn read(fd:i32,@ptr mut data:[u8],size:u64)->i64 = "read"
+}
+priv fn drain(file:u64)->bool needs {Asr,std.sys.Stdio} {
+    loop {
+        let .Some(raw)=Asr.next(file) else {return true}
+        let row=raw.to_str() catch {std.Malformed {}=>return false}
+        std.sys.Stdio.write_out("$row\n") catch {std.sys.IoError {}=>return false}
+    }
+}
+priv fn recognize(args:Vec<str>)->u8 needs {Asr,std.sys.Stdio,std.mem.Arena} {
+    if args.len()!=3 {return 2u8}
+    let path=std.ffi.CStr.from_str(args[0]) catch {std.Malformed {}=>return 2u8}
+    let vad=std.ffi.CStr.from_str(args[1]) catch {std.Malformed {}=>return 2u8}
+    let terms=std.ffi.CStr.from_str(args[2]) catch {std.Malformed {}=>return 2u8}
+    let err=std.bytes.Bytes.zeroed(512)
+    let model=Asr.load(path,vad,mut err.slice_mut(0,512),512)
+    if model==0 {return 3u8}
+    defer Asr.free(model)
+    Asr.threads(model,4)
+    let file=Asr.decoder(model,c"vi",4,mut err.slice_mut(0,512),512)
+    if file==0 {return 4u8}
+    defer Asr.close(file)
+    if !args[2].is_empty() {Asr.context(file,terms,0,0,0.0)}
+    // One 2-second mono Float32 block at a time, including short pipe reads.
+    let block=std.bytes.Bytes.zeroed(128000)
+    loop {
+        let size:u64=0
+        while size<block.len() {
+            let end=block.len()
+            let n=Asr.read(0,mut block.slice_mut(size,end),end-size)
+            if n<0 {return 5u8}
+            if n==0 {break}
+            size+=n.to_u64()
+        }
+        if size==0 {break}
+        if size%4!=0 {return 5u8}
+        Asr.push(file,block.view_range(0,size),size/4)
+        if !drain(file) {return 5u8}
+        if size<block.len() {break}
+    }
+    Asr.finish(file)
+    if drain(file) {0u8} else {5u8}
+}
+pub fn main()->u8 {
+    provide {std.sys.Host,Asr,std.mem.Arena} {recognize(std.os.args())}
+}

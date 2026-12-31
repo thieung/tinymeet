@@ -101,7 +101,7 @@ priv fn grounded(candidate:Option<str>, text:str, who:bool)->Option<str> {
 }
 priv fn locate(p:Segment,anchor:str)->f64 {
     let text=std.text.lower(p.text)
-    let pos=text.find(std.text.lower(anchor.trim())) catch {_ => return p.start}
+    let pos=text.find(std.text.lower(anchor.trim())) catch {std.NotFound {}=> return p.start}
     let n:u64=0
     for i in 0..pos { if text.byte(i)==32u8 { n+=1 } }
     if n<p.word_times.len() { p.word_times[n] } else {p.start}

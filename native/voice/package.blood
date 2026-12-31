@@ -1,0 +1,11 @@
+Package {
+    name: "voice"
+    entry: "voice.main"
+    src: "."
+    caps: [.Fs,.Env]
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["dlsym","Py*"]
+        macos: Link {lib_dirs:["vendor/lib"], libs:["python3.12"]}
+    }
+}

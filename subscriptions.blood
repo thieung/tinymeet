@@ -1,0 +1,187 @@
+namespace tinymeet
+
+// Never inherit key, endpoint, cloud project or shell override variables.
+priv fn subscription_environment(home:str)->Vec<str> needs {std.sys.Env} {
+    let pairs:Vec<str> = ["HOME=$home","PATH=$home/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin","LANG=en_US.UTF-8"]
+    for name in ["USER","LOGNAME","TMPDIR"] {
+        if std.sys.Env.var(name) is .Some(value) {pairs.push("$name=$value")}
+    }
+    move pairs
+}
+
+priv fn field(obj:std.json.Value,key:str)->std.json.Value {
+    obj.get(key) catch {std.NotFound {}=>.Null}
+}
+priv fn string_field(obj:std.json.Value,key:str)->str {
+    field(obj,key).as_str() ?? ""
+}
+priv fn parse_cli(text:str)->std.json.Value {
+    std.json.Value.parse(text) catch {std.json.Bad {}=>.Null}
+}
+
+priv fn subscription_ok(provider:str,out:str,err:str)->bool {
+    if provider=="codex" {
+        for line in "$out\n$err".lines() {
+            if line.trim()=="Logged in using ChatGPT" {return true}
+        }
+        return false
+    }
+    let obj=parse_cli(out)
+    if provider=="claude" {
+        if !(field(obj,"loggedIn").as_bool() ?? false)
+            || string_field(obj,"authMethod")!="claude.ai"
+            || string_field(obj,"apiProvider")!="firstParty"
+            || !field(obj,"apiKeySource").is_null() {return false}
+        let tier=string_field(obj,"subscriptionType")
+        for valid in ["pro","max","team","enterprise","ultra"] {if tier==valid {return true}}
+        return false
+    }
+    if provider!="gemini" || string_field(obj,"status")!="SUCCESS" {return false}
+    let groups=field(field(field(obj,"command"),"data"),"groups")
+    let seen=false
+    for i in 0..groups.len() {
+        let group=groups.at(i) catch {std.NotFound {}=>return false}
+        let entries=field(group,"buckets")
+        for j in 0..entries.len() {
+            let bucket=entries.at(j) catch {std.NotFound {}=>return false}
+            if string_field(bucket,"id").starts_with("gemini-") {
+                if (field(bucket,"remaining_fraction").as_f64() ?? 0.0)<=0.0 {return false}
+                seen=true
+            }
+        }
+    }
+    seen
+}
+
+priv fn agy_settings()->str {
+    "{\"useG1Credits\":false,\"modelProvider\":\"\",\"toolPermission\":\"strict\",\"allowNonWorkspaceAccess\":false,\"permissions\":{\"deny\":[\"read_file(*)\",\"write_file(*)\",\"command(*)\",\"read_url(*)\",\"execute_url(*)\",\"mcp(*)\"]}}"
+}
+priv fn check_args(id:str)->Vec<str> {
+    if id=="claude" {["--safe-mode","--setting-sources","","auth","status","--json"]}
+    else if id=="gemini" {["--no-server","--settings",agy_settings(),"usage","--json"]}
+    else {["login","status"]}
+}
+priv fn query_args(choice:Choice,res:str)->Vec<str> needs {std.sys.Fs} {
+    let model=choice.model.clone()
+    if choice.id=="claude" {
+        ["-p","--safe-mode","--setting-sources","","--tools","","--strict-mcp-config","--disable-slash-commands","--permission-mode","dontAsk","--no-session-persistence","--no-chrome","--model",move model,"--output-format","json","--json-schema",load("$res/schema.json")]
+    } else if choice.id=="gemini" {
+        ["--no-server","--settings",agy_settings(),"--disable-slash-commands","--model",move model,"--input-format","stream-json","--output-format","stream-json","--json-schema","$res/schema.json"]
+    } else {
+        ["exec","--model",move model,"--ephemeral","--ignore-user-config","--skip-git-repo-check","--sandbox","read-only","--no-subagents","--no-read-memories","--web-search","disabled","--effort","medium","--output-schema","$res/schema.json","-o","answer","--disable","shell_tool","--disable","unified_exec","--disable","apps","--disable","plugins","--disable","hooks","-"]
+    }
+}
+
+priv fn cli_call(tool:str,dir:str,env:Vec<str>,args:Vec<str>,input:str,seconds:u64)->Option<std.sys.Output> needs {std.sys.Process} {
+    let cmd=std.sys.command(tool)
+    cmd.args=args.clone()
+    cmd.cwd=dir.clone()
+    cmd.env=.Some(env.clone())
+    cmd.timeout_ns=seconds*1000000000
+    let child=std.sys.spawn_stdin(cmd) catch {std.sys.IoError {}=>return .None}
+    if !input.is_empty() {
+        child.write_all(input) catch {std.sys.IoError {}=>{
+            std.sys.PipeChild.abort(move child)
+            return .None
+        }}
+    }
+    let result=std.sys.PipeChild.close(move child) catch {std.sys.IoError {}=>return .None}
+    if result.timed_out {return .None}
+    match result.status {
+        .Code(0)=>.Some(move result)
+        _=>.None
+    }
+}
+
+priv fn model_from_usage(obj:std.json.Value,requested:str)->str {
+    if field(obj,"modelUsage") is .Object {keys,values:_} {
+        if keys.len()==1 && keys[0].starts_with("claude-") {
+            let candidate=keys[0].clone()
+            for i in 0..candidate.len() {
+                let c=candidate.byte(i)
+                if !((c>=97u8 && c<=122u8) || (c>=48u8 && c<=57u8) || c==45u8 || c==46u8) {return requested.clone()}
+            }
+            return move candidate
+        }
+    }
+    requested.clone()
+}
+priv fn parse_result(provider:str,raw:str,model:str)->Option<Reply> {
+    let text=raw.clone()
+    let actual=model.clone()
+    if provider!="codex" {
+        let data=std.json.Value.Null
+        if provider=="gemini" {
+            let count:u64=0
+            for line in raw.lines() {
+                if line.trim().is_empty() {continue}
+                let event=parse_cli(line)
+                if event.is_null() {return .None}
+                if string_field(event,"event")=="result" {
+                    count+=1
+                    data=field(event,"result")
+                }
+            }
+            if count!=1 || string_field(data,"status")!="SUCCESS" {return .None}
+        } else if provider=="claude" {
+            data=parse_cli(raw)
+            if (field(data,"is_error").as_bool() ?? true) || string_field(data,"subtype")!="success" {return .None}
+            actual=model_from_usage(data,model)
+        } else {return .None}
+        let payload=field(data,"structured_output")
+        text=payload.as_str() ?? payload.encode()
+    }
+    let reply:Reply=std.json.decode(text) catch {std.json.Bad {}=>return .None}
+    if reply.summary.trim().is_empty() {return .None}
+    reply.resolved_model=move actual
+    .Some(move reply)
+}
+
+priv fn subscription(choice:Choice,res:str,dir:str,prompt:str,mut warnings:Vec<str>)->Option<Reply> needs {std.sys.Fs,std.sys.Env,std.sys.Process} {
+    let .Some(home)=std.sys.Env.var("HOME") else {return .None}
+    let tool=if choice.id=="gemini" {"agy"} else if choice.id=="claude" {"claude"} else if choice.id=="codex" {"codex"} else {return .None}
+    let path=""
+    for bin in ["$home/.local/bin","/opt/homebrew/bin","/usr/local/bin","/usr/bin","/bin"] {
+        if exists("$bin/$tool") {path="$bin/$tool";break}
+    }
+    if path.is_empty() {warnings.push("CLI · Không tìm thấy $tool.");return .None}
+    let env=subscription_environment(home)
+    let account=cli_call(path,dir,env,check_args(choice.id),"",45)
+    let authenticated=if account is .Some(info) {subscription_ok(choice.id,info.stdout,info.stderr)} else {false}
+    if !authenticated {
+        let login=if tool=="claude" {"claude auth login"} else {"$tool login"}
+        warnings.push("CLI · Kiểm tra hạn mức và đăng nhập bằng $login.")
+        return .None
+    }
+    let input=prompt.clone()
+    if choice.id=="gemini" {
+        let .Some(list)=cli_call(path,dir,env,["--no-server","--settings",agy_settings(),"models"],"",45) else {return .None}
+        let available=false
+        for line in list.stdout.lines() {
+            if line.starts_with("${choice.model}\t") || line.starts_with("${choice.model} ") || line.trim()==choice.model {available=true}
+        }
+        if !available {warnings.push("CLI · Kiểm tra model bằng agy models.");return .None}
+        input="{\"event\":\"user\",\"message\":{\"content\":${std.json.encode(prompt)}}}\n"
+    }
+    let .Some(answer)=cli_call(path,dir,env,query_args(choice,res),input,600) else {
+        warnings.push("CLI · Kiểm tra thời gian chờ, hạn mức và model.")
+        return .None
+    }
+    let raw=if choice.id=="codex" {load("$dir/answer")} else {answer.stdout.clone()}
+    parse_result(choice.id,raw,choice.model)
+}
+
+test "subscription auth rejects keys and absent balances" {
+    assert subscription_ok("codex","","Logged in using ChatGPT\n")
+    assert !subscription_ok("codex","Logged in using an API key","")
+    assert !subscription_ok("claude","{}","")
+    assert !subscription_ok("gemini","{}","")
+    assert !subscription_ok("gemini","{\"status\":\"SUCCESS\",\"command\":{\"data\":{\"groups\":[{\"buckets\":[{\"id\":\"gemini-5h\",\"remaining_fraction\":0}]}]}}}","")
+    assert subscription_ok("claude","{\"loggedIn\":true,\"authMethod\":\"claude.ai\",\"apiProvider\":\"firstParty\",\"subscriptionType\":\"team\"}","")
+}
+test "read only one successful result" {
+    let event="{\"event\":\"result\",\"result\":{\"status\":\"SUCCESS\",\"structured_output\":{\"items\":[],\"summary\":\"Xong.\"}}}"
+    assert parse_result("gemini",event,"example").is_some()
+    assert parse_result("gemini","$event\n$event","example").is_none()
+    assert parse_result("claude","{}","opus").is_none()
+}

@@ -40,23 +40,28 @@ Trong giao diện thật, chọn mốc bên cạnh từng việc để nghe lạ
 
 ### 1. Chuẩn bị máy
 
-Dùng Mac Apple Silicon chạy macOS 15 trở lên với Xcode và bộ công cụ dòng lệnh. Kiểm tra `xcrun swiftc --version`. Các lệnh dưới đây dùng [Homebrew](https://brew.sh/) ở `/opt/homebrew`. Cần mạng cho lần tải mã nguồn, công cụ và mô hình.
+Dùng Mac Apple Silicon với Xcode Command Line Tools và [Homebrew](https://brew.sh/) ở `/opt/homebrew`. Ứng dụng dùng ScreenCaptureKit từ macOS 15. Cần kiểm tra bản Python của Homebrew trên phiên bản macOS đích trước khi phân phối.
 
 ```sh
-brew install git node llvm@20 ffmpeg python@3.12
+brew install git node llvm@20 python@3.12
 ```
 
-Cài Rust stable bằng [rustup](https://rustup.rs/) nếu chưa có. Mở terminal mới sau khi cài và kiểm tra bằng `rustup run stable cargo --version`. Nếu đã dùng rustup nhưng thiếu stable, chạy `rustup toolchain install stable`.
-
-### 2. Dựng ứng dụng
+### 2. Dựng ứng dụng Blood
 
 ```sh
 git clone https://github.com/thieung/tinymeet.git
 cd tinymeet
+```
+
+Bản dựng dùng thư viện TinyASR arm64 đã biên dịch sẵn. Thư mục mặc định là `~/Library/Caches/TinyMeet/tinyasr-c2e03f2-arm64`. Thư mục phải có `libtinyasr.a` với tính năng `c-api`, `vi.tzf` và `silero_vad.onnx` từ [bản đã ghim](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84). Nếu có bộ thư viện ở nơi khác, chạy `env TINYASR_DIR="/đường/dẫn/thư/viện" zsh build.zsh`. Chỉ dùng nguồn thư viện đáng tin cậy. Trình dựng kiểm tra SHA-256 của hai mô hình.
+
+**Nếu chưa có thư viện**, repo chưa phân phối gói TinyASR biên dịch sẵn. Người chuẩn bị thư viện có thể cài Rust stable qua [rustup](https://rustup.rs/) và chạy `zsh prepare-tinyasr.zsh` một lần. Bước riêng này tải mã nguồn TinyASR đã ghim, biên dịch và lưu ba file vào thư mục mặc định. Khi đã có ba file, lệnh dựng app và máy chạy app đều không cần Rust.
+
+```sh
 zsh build.zsh
 ```
 
-Trình dựng kiểm tra SHA-256 của gói Blood 0.0.28 tải về, lấy các phụ thuộc đã ghim trong [package.lock](package.lock), chạy kiểm thử và biên dịch TinyASR từ mã nguồn. Mô hình tiếng Việt và Silero VAD được đưa vào gói ứng dụng. Bản dựng ký ad hoc trên máy và được lưu ở `~/Applications/TinyMeet Blood.app`.
+Trình dựng kiểm tra SHA-256 của gói Blood 0.0.28 khi tải về, lấy phụ thuộc đã ghim, chạy kiểm thử và đóng gói ứng dụng tại `~/Applications/TinyMeet Blood.app`. Bản thử nghiệm ký ad hoc trên máy. AppKit, ScreenCaptureKit, AVFoundation, WebKit và TinyASR được gọi trực tiếp từ Blood. Giao diện dùng blood-web, có JavaScript kết nối DOM và trình phát của trình duyệt. AVFoundation đọc các định dạng phổ biến. Có thể cài thêm `brew install ffmpeg` để thử các định dạng khác.
 
 Chỉ cần chép lời? Chuyển tới [CLI](#cli) và dùng `--local-only`. Để dùng tóm tắt và đọc thành tiếng, làm tiếp bước 3.
 
@@ -76,7 +81,7 @@ Bước này cần khoảng 3,1 GiB cho mô hình và môi trường Python riê
 2. **Thêm từ chuyên ngành nếu cần.** Chọn thư mục dự án và thêm tên riêng, phân cách bằng dấu phẩy. Ở mục **Tổng hợp bằng**, giữ **Trên máy** hoặc chọn nhà cung cấp và model. Xem thông báo dữ liệu ngay dưới ô chọn trước khi nhập file hoặc thu.
 3. **Thu trực tiếp.** Sau khi mọi người đồng ý, chọn **Bắt đầu thu**. Trong **System Settings → Privacy & Security**, cho phép **Microphone** và **Screen & System Audio Recording** đối với TinyMeet Blood. Kiểm tra cả hai thanh mức âm. Nên dùng tai nghe để tránh tiếng vọng.
 4. **Kết thúc.** Chọn **Dừng và tạo biên bản**. Khi tổng hợp xong, Trúc Ly đọc tóm tắt và từng đầu việc cùng người nhận, hạn nếu có. Chọn **Dừng đọc** hoặc **Nghe tóm tắt và đầu việc** để điều khiển. Để tắt tự đọc, bỏ chọn **Tự đọc tóm tắt và đầu việc bằng giọng Trúc Ly** trong menu TinyMeet Blood.
-5. **Rà lại.** Chọn **Nghe lại** hoặc **Mở biên bản** và chọn thư mục chứa `meeting.json`. Mốc nghe bù độ lệch giữa hai kênh và phát sớm khoảng 350 ms. Dùng **Phát / Tạm dừng** trên thanh tiêu đề. Bắt đầu thu mới hay nghe âm thanh gốc sẽ dừng giọng đọc.
+5. **Rà lại.** Chọn **Nghe lại** hoặc **Mở biên bản** và chọn thư mục chứa `meeting.json`. Mốc nghe bù độ lệch giữa hai kênh và phát sớm khoảng 350 ms. Dùng **Phát / Tạm dừng** trong cửa sổ nghe lại hoặc nhấn Command-P. Bắt đầu thu mới hay nghe âm thanh gốc sẽ dừng giọng đọc.
 
 ### Từ vựng dự án
 
@@ -95,11 +100,11 @@ Không đưa mật khẩu, token hoặc tài liệu nhạy cảm vào danh sách
 
 ## CLI
 
-Chạy `./tinymeet-blood` từ thư mục repo, hoặc cài lệnh vào một thư mục thuộc PATH.
+Chạy trực tiếp `"$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" --help` hoặc tạo liên kết trong PATH. Nếu đã có lệnh cũ, hãy kiểm tra đích trước khi thay liên kết.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m 755 tinymeet-blood "$HOME/.local/bin/tinymeet-blood"
+ln -s "$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
 tinymeet-blood --help
 ```
 
@@ -201,7 +206,7 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 | Triệu chứng | Cách xử lý |
 | --- | --- |
 | macOS từ chối thu sau khi dựng lại | Thoát app, kiểm tra đúng TinyMeet Blood trong cả hai mục quyền, tắt rồi bật lại quyền của app nếu cần, sau đó mở lại. |
-| Không chép được file | Kiểm tra `ffmpeg -version` và thử WAV hoặc M4A có giọng nói. Kiểm tra luồng âm đầu tiên của video. |
+| Không chép được file | Thử WAV hoặc M4A có giọng nói. Cài FFmpeg nếu AVFoundation không hỗ trợ định dạng. Kiểm tra luồng âm đầu tiên của video. |
 | Có lời thoại nhưng chưa có tóm tắt | Kiểm tra `/opt/homebrew/bin/llama-completion`, chạy lại `zsh install-offline.zsh`, rồi chọn **Trên máy** và tổng hợp lại hoặc chạy `analyze`. |
 | Không nghe Trúc Ly | Kiểm tra thiết bị đầu ra, tùy chọn tự đọc và trạng thái `complete`. Thử nút nghe tóm tắt. |
 | Mốc nghe không phát | Kiểm tra đường dẫn file gốc. Trong trình duyệt, chọn lại file nếu đã đổi vị trí. Trình duyệt và macOS có thể hỗ trợ các codec khác nhau. |
@@ -214,11 +219,12 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 | Điều phối, lưu dữ liệu, kiểm tra dẫn chứng | [main.blood](main.blood), [model.blood](model.blood) |
 | Nguồn âm và từ vựng | [host.blood](host.blood), [vocab.blood](vocab.blood) |
 | Giao diện blood-web và HTML | [desktop.blood](desktop.blood), [pages.blood](pages.blood), [assets](assets/) |
-| Cửa sổ Mac, thu âm, phát giọng | [Bridge.swift](mac/Bridge.swift), [Capture.swift](mac/Capture.swift), [Reader.swift](mac/Reader.swift) |
-| Nhận dạng và mô hình cục bộ | [recognize.c](mac/recognize.c), [audio.zsh](assets/audio.zsh), [offline.py](assets/offline.py) |
-| CLI thuê bao và model | [subscriptions.py](assets/subscriptions.py), [providers.json](assets/providers.json) |
+| Cửa sổ Mac, thu âm, nghe lại | [native/desktop](native/desktop/), [native/capture](native/capture/) |
+| Giải mã và nhận dạng | [native/media](native/media/), [native/asr](native/asr/) |
+| Qwen, lời đọc và VieNeu | [local.blood](local.blood), [speech.blood](speech.blood), [native/voice](native/voice/) |
+| CLI thuê bao và model | [subscriptions.blood](subscriptions.blood), [providers.json](assets/providers.json) |
 
-`zsh build.zsh` kiểm tra cú pháp JavaScript, chạy kiểm thử Python và Blood, dựng ứng dụng và kiểm tra chữ ký. Có thể đặt `BLOOD_BIN` và `BLOOD_CC` để chọn compiler. Để thử riêng phần xử lý biên bản, chạy `python3 -B -m unittest discover -s tests`.
+`zsh build.zsh` chạy kiểm thử Blood, kiểm tra giao diện WebKit, thời gian hai kênh, phát lại ở âm lượng bằng 0 và các CLI giả lập. Không thu mic hoặc gọi nhà cung cấp trong các kiểm thử này. Các biến `BLOOD_BIN` và `BLOOD_CC` cho phép chọn compiler. VieNeu cần thư viện CPython 3.12 và các gói trong môi trường riêng do `install-offline.zsh` tạo. Tiến trình tạo giọng chạy với mạng bị chặn. Qwen dùng llama.cpp cùng giới hạn mạng.
 
 Để kiểm tra thủ công, nhập một file ngắn có hai người nhận hai việc và một hạn rõ ràng. Đối chiếu người, hạn, mốc và lời gốc. Thử dừng đọc rồi nghe lại. Kiểm tra riêng trường hợp không có đầu việc và trường hợp mất một nguồn thu.
 

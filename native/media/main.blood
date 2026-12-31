@@ -1,0 +1,173 @@
+namespace decoder
+
+@derive(Copy) @repr(transparent)
+priv struct Obj { priv raw:u64 }
+@derive(Copy) @repr(C)
+priv struct MediaTime { value:i64, scale:i32, flags:u32, epoch:i64 }
+@derive(Copy) @repr(C)
+priv struct MediaRange { start:MediaTime, duration:MediaTime }
+
+priv extern service Media {
+    fn pool()->u64 = "objc_autoreleasePoolPush"
+    fn drain(p:u64) = "objc_autoreleasePoolPop"
+    @objc_class("NSString") fn strings()->Obj
+    @objc_class("NSURL") fn urls()->Obj
+    @objc_class("NSNumber") fn numbers()->Obj
+    @objc_class("NSMutableDictionary") fn dictionaries()->Obj
+    @objc_class("AVURLAsset") fn assets()->Obj
+    @objc_class("AVAssetReader") fn readers()->Obj
+    @objc_class("AVAssetReaderTrackOutput") fn outputs()->Obj
+    @objc("stringWithUTF8String:") fn string(c:Obj,s:std.ffi.CStr)->Obj
+    @objc("fileURLWithPath:") fn file(c:Obj,path:Obj)->Obj
+    @objc("numberWithInt:") fn number(c:Obj,n:i32)->Obj
+    @objc("dictionary") fn dict(c:Obj)->Obj
+    @objc("setObject:forKey:") fn set(d:Obj,value:Obj,key:Obj)
+    @objc("URLAssetWithURL:options:") fn asset(c:Obj,url:Obj,opts:u64)->Option<Obj>
+    @objc("duration") fn duration(asset:Obj)->MediaTime
+    @objc("tracksWithMediaType:") fn tracks(asset:Obj,kind:Obj)->Obj
+    @objc("firstObject") fn first(items:Obj)->Option<Obj>
+    @objc("assetReaderWithAsset:error:") fn reader(c:Obj,asset:Obj,err:u64)->Option<Obj>
+    @objc("assetReaderTrackOutputWithTrack:outputSettings:") fn output(c:Obj,track:Obj,settings:Obj)->Option<Obj>
+    @objc("canAddOutput:") fn canAdd(reader:Obj,out:Obj)->bool
+    @objc("addOutput:") fn add(reader:Obj,out:Obj)
+    @objc("setTimeRange:") fn range(reader:Obj,move t:MediaRange)
+    @objc("startReading") fn start(reader:Obj)->bool
+    @objc("status") fn status(reader:Obj)->i64
+    @objc("copyNextSampleBuffer") fn next(out:Obj)->Option<Obj>
+    fn seconds(move t:MediaTime)->f64 = "CMTimeGetSeconds"
+    fn time(s:f64,scale:i32)->MediaTime = "CMTimeMakeWithSeconds"
+    fn block(sample:Obj)->Option<Obj> = "CMSampleBufferGetDataBuffer"
+    fn frames(sample:Obj)->i64 = "CMSampleBufferGetNumSamples"
+    fn copy(block:Obj, offset:u64,length:u64,@ptr mut target:[u8])->i32 = "CMBlockBufferCopyDataBytes"
+    fn release(item:Obj) = "CFRelease"
+}
+priv fn key(d:Obj,name:std.ffi.CStr,value:i32) needs {Media} {
+    Media.set(d,Media.number(Media.numbers(),value),Media.string(Media.strings(),name))
+}
+priv fn pcm_settings()->Obj needs {Media} {
+    let d=Media.dict(Media.dictionaries())
+    key(d,c"AVFormatIDKey",0x6c70636d)
+    key(d,c"AVSampleRateKey",16000)
+    key(d,c"AVNumberOfChannelsKey",1)
+    key(d,c"AVLinearPCMBitDepthKey",32)
+    key(d,c"AVLinearPCMIsFloatKey",1)
+    key(d,c"AVLinearPCMIsBigEndianKey",0)
+    d
+}
+// The decoder owns the PCM buffers. Only the resulting text crosses the app boundary.
+priv fn emit(sample:Obj,mut buf:std.bytes.Bytes,mut sink:std.sys.PipeChild)->bool needs {Media,std.sys.Process} {
+    let count=Media.frames(sample)
+    if count<=0 {return true}
+    let .Some(block)=Media.block(sample) else {return false}
+    let size=count.to_u64()*4
+    let offset:u64=0
+    while offset<size {
+        let chunk=std.num.min(size-offset,buf.len())
+        if Media.copy(block,offset,chunk,mut buf.slice_mut(0,chunk))!=0 {return false}
+        sink.write_all(buf.view_range(0,chunk)) catch {std.sys.IoError {}=>return false}
+        offset+=chunk
+    }
+    true
+}
+priv fn stream(reader:Obj,out:Obj,mut sink:std.sys.PipeChild)->bool needs {Media,std.sys.Process} {
+    let buf=std.bytes.Bytes.zeroed(131072)
+    loop {
+        let pool=Media.pool()
+        defer Media.drain(pool)
+        let .Some(sample)=Media.next(out) else {break}
+        defer Media.release(sample)
+        if !emit(sample,mut buf,mut sink) {return false}
+    }
+    Media.status(reader)==2
+}
+// FFmpeg remains optional for containers that AVFoundation does not support.
+priv fn relay(mut source:std.sys.IoChild,mut sink:std.sys.PipeChild)->bool needs {std.sys.Process} {
+    let chunk=std.bytes.Bytes.with_capacity(131072)
+    loop {
+        chunk.clear()
+        let n=source.read_stdout_some(mut chunk) catch {std.sys.IoError {}=>return false}
+        if n==0 {return true}
+        sink.write_all(chunk.view_of()) catch {std.sys.IoError {}=>return false}
+    }
+}
+priv fn fallback(args:Vec<str>,cmd:std.sys.Command)->u8 needs {std.sys.Process,std.sys.Fs} {
+    let ff=if std.sys.Fs.exists("/opt/homebrew/bin/ffmpeg") catch {std.sys.IoError {}=>false} {"/opt/homebrew/bin/ffmpeg"} else {"/usr/local/bin/ffmpeg"}
+    let input=std.sys.command(ff)
+    let seek:Vec<str> = if args[2].is_empty() {[]} else {["-ss",args[2].clone(),"-t","75"]}
+    input.args=["-nostdin","-v","error","-protocol_whitelist","file,pipe"]
+    for item in seek {input.args.push(item.clone())}
+    for item in ["-i",args[1].clone(),"-map","0:a:0","-ac","1","-ar","16000","-f","f32le","-"] {input.args.push(item.clone())}
+    let opts=std.sys.SpawnOptions{stdin:.Null,stdout:.Capture,stderr:.Null,own_group:true,reset_sigpipe:true}
+    let source=std.sys.spawn_io(input,opts) catch {std.sys.IoError {}=>return 4u8}
+    let sink=std.sys.spawn_stdin(cmd) catch {std.sys.IoError {}=>{
+        std.sys.IoChild.abort(move source)
+        return 5u8
+    }}
+    if !relay(mut source,mut sink) {
+        std.sys.IoChild.abort(move source)
+        std.sys.PipeChild.abort(move sink)
+        return 5u8
+    }
+    let finished=std.sys.IoChild.close_exit(move source) catch {std.sys.IoError {}=>std.sys.Exit.Unknown}
+    let result=std.sys.PipeChild.close_exit(move sink) catch {std.sys.IoError {}=>return 5u8}
+    match finished {
+        .Code(0)=>match result { .Code(n)=>n, _=>5u8 }
+        _=>4u8
+    }
+}
+priv fn recognizer(terms:str)->Option<std.sys.Command> needs {std.sys.Process} {
+    let exe=std.sys.Process.self_path() catch {std.sys.IoError {}=>return .None}
+    let dir=std.path.parent(exe) catch {std.NotFound {}=>return .None}
+    let cmd=std.sys.command("$dir/recognize")
+    cmd.args=["$dir/vi.tzf","$dir/silero_vad.onnx",terms.clone()]
+    cmd.stdout=.Inherit
+    cmd.stderr=.Inherit
+    .Some(move cmd)
+}
+priv fn decode(args:Vec<str>)->u8 needs {Media,std.sys.Stdio,std.mem.Arena,std.sys.Process} {
+    if args.len()<2 {return 2u8}
+    let path=std.ffi.CStr.from_str(args[1]) catch {std.Malformed {}=>return 2u8}
+    let url=Media.file(Media.urls(),Media.string(Media.strings(),path))
+    let .Some(asset)=Media.asset(Media.assets(),url,0) else {return 3u8}
+    if args[0]=="duration" {
+        let seconds=Media.seconds(Media.duration(asset))
+        std.sys.Stdio.write_out("$seconds\n") catch {std.sys.IoError {}=>return 5u8}
+        return 0u8
+    }
+    if args[0]!="transcribe" || args.len()!=4 {return 2u8}
+    let tracks=Media.tracks(asset,Media.string(Media.strings(),c"soun"))
+    let .Some(track)=Media.first(tracks) else {return 4u8}
+    let .Some(reader)=Media.reader(Media.readers(),asset,0) else {return 4u8}
+    let .Some(out)=Media.output(Media.outputs(),track,pcm_settings()) else {return 4u8}
+    if !Media.canAdd(reader,out) {return 4u8}
+    Media.add(reader,out)
+    if args.len()>2 && !args[2].is_empty() {
+        let start=std.num.parse_f64(args[2]) catch {std.Malformed {}=>return 2u8}
+        if !(start>=0.0 && start<31536000.0) {return 2u8}
+        Media.range(reader,MediaRange{start:Media.time(start,16000),duration:Media.time(75.0,16000)})
+    }
+    if !Media.start(reader) {return 4u8}
+    let .Some(cmd)=recognizer(args[3]) else {return 5u8}
+    let child=std.sys.spawn_stdin(cmd) catch {std.sys.IoError {}=>return 5u8}
+    if !stream(reader,out,mut child) {
+        std.sys.PipeChild.abort(move child)
+        return 5u8
+    }
+    let status=std.sys.PipeChild.close_exit(move child) catch {std.sys.IoError {}=>return 5u8}
+    match status {
+        .Code(n)=>n
+        _=>5u8
+    }
+}
+pub fn main()->u8 {
+    provide {std.sys.Host,Media,std.mem.Arena} {
+        let pool=Media.pool()
+        defer Media.drain(pool)
+        let args=std.os.args()
+        if args.len()==4 && args[0]=="fallback" {
+            let .Some(cmd)=recognizer(args[3]) else {return 5u8}
+            return fallback(args,cmd)
+        }
+        decode(args)
+    }
+}

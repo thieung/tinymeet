@@ -51,6 +51,7 @@ priv fn desktop(css:str,js:str)->str {
                 button(mut v,"stop","Dừng và tạo biên bản","stop")
             }
             v.div(class:"actions") {v=>
+                v.attr("id","voiceControls")
                 button(mut v,"speak","Nghe tóm tắt và đầu việc")
                 button(mut v,"silence","Dừng đọc")
             }

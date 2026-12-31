@@ -64,7 +64,7 @@ priv fn review(data:Meeting,css:str,js:str)->str {
                     if input.len()==3 {
                         let label=input[0].as_str() ?? ""
                         let path=input[1].as_str() ?? ""
-                        let name=std.path.file_name(path) catch {_=>"audio"}
+                        let name=std.path.file_name(path) catch {std.NotFound {}=>"audio"}
                         let url="./"
                         std.enc.push_percent(mut url,name,.Component)
                         v.el("label") {v =>

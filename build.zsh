@@ -16,34 +16,57 @@ if [[ ! -x "$blood_bin" ]]; then
 fi
 target=${1:-"$HOME/Applications/TinyMeet Blood.app"}
 [[ ! -e "$target" && ! -L "$target" ]] || { echo "Đích đã tồn tại, không ghi đè $target"; exit 1; }
+asr_dir=${TINYASR_DIR:-"$HOME/Library/Caches/TinyMeet/tinyasr-c2e03f2-arm64"}
+asr_dir=${asr_dir:A}
+[[ -f "$asr_dir/libtinyasr.a" ]] || { echo "Thiếu thư viện TinyASR. Xem README để chuẩn bị TINYASR_DIR."; exit 1; }
+(cd "$asr_dir"; shasum -a 256 -c - <<'SUMS'
+6c4f2ad58ad6444bae8c636c98d0ed6ef8305f266bac5769d948dcb366ade31f  vi.tzf
+f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31  silero_vad.onnx
+SUMS
+)
+python_lib=/opt/homebrew/opt/python@3.12/Frameworks/Python.framework/Versions/3.12/lib/libpython3.12.dylib
+[[ -f "$python_lib" ]] || { echo "Cần python@3.12 cho VieNeu."; exit 1; }
+export BLOOD_CPU=generic
 app="$build_dir/TinyMeet Blood.app"
 r="$app/Contents/Resources"
 mkdir -p "$r" "$app/Contents/MacOS"
 cp mac/Info.plist "$app/Contents/"
-cp assets/*.{css,js,json,py,txt,zsh} *-LICENSE "$r/"
-python3 -B -m unittest discover -s tests
+cp assets/*.{css,js,json,txt} *-LICENSE "$r/"
 node --check assets/bridge.js
 node --check assets/media.js
-node tests/test_bridge.js
 "$blood_bin" pkg fetch
 "$blood_bin" check
 "$blood_bin" test --engine vm
 "$blood_bin" build -o "$r/tinymeet"
-swiftc -target arm64-apple-macosx15.0 -swift-version 5 -O mac/*.swift -o "$app/Contents/MacOS/TinyMeet Blood"
-# Build from the pinned source even when another TinyMeet is installed.
-up="$build_dir/upstream"
-git init -q "$up"
-git -C "$up" remote add origin https://github.com/dkaraush/tinyasr.git
-git -C "$up" sparse-checkout init --no-cone
-git -C "$up" sparse-checkout set '/src/' '/include/' '/Cargo.toml' '/LICENSE' '/models/vi.tzf.gz' '/models/silero_vad.onnx.gz'
-revision=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
-git -C "$up" fetch --depth=1 --filter=blob:none origin "$revision"
-[[ $(git -C "$up" rev-parse FETCH_HEAD) == "$revision" ]]
-git -C "$up" checkout -q --detach FETCH_HEAD
-(cd "$up"; RUSTUP_TOOLCHAIN=stable RUSTFLAGS="-C target-cpu=native" cargo build --offline --release --features c-api)
-clang -Wall -Wextra -Werror -O3 -I "$up/include" mac/recognize.c "$up/target/release/libtinyasr.a" -o "$r/recognize"
-for f in vi.tzf silero_vad.onnx;do gzip -dc "$up/models/$f.gz" > "$r/$f"; done
-for f in "$r/recognize" "$r/tinymeet" "$app";do codesign -f -s - "$f"; done
+function build_native {
+  local module=$1 dest=$2
+  local src="$build_dir/$module"
+  mkdir -p "$src/vendor/lib"
+  cp native/"$module"/*.blood "$src/"
+  if [[ -f native/"$module"/package.lock ]]; then
+    cp native/"$module"/package.lock "$src/"
+  fi
+  if [[ $module == asr ]]; then
+    cp "$asr_dir/libtinyasr.a" "$src/vendor/lib/"
+  elif [[ $module == voice ]]; then
+    cp -L "$python_lib" "$src/vendor/lib/libpython3.12.dylib"
+  fi
+  (cd "$src"
+    export BLOOD_DB="$build_dir/$module-db"
+    if [[ -f package.lock ]]; then "$blood_bin" pkg fetch; fi
+    "$blood_bin" check main.blood
+    "$blood_bin" build -o "$dest")
+}
+build_native asr "$r/recognize"
+build_native media "$r/tm-media"
+build_native voice "$r/tm-voice"
+build_native capture "$r/tm-capture"
+build_native desktop "$app/Contents/MacOS/TinyMeet Blood"
+cp "$asr_dir"/{vi.tzf,silero_vad.onnx} "$r/"
+for f in "$r"/{tm-capture,tm-media,tm-voice,recognize,tinymeet} "$app"; do codesign -f -s - "$f"; done
 codesign --verify --deep --strict "$app"
+node tests/test_bridge.js "$app/Contents/MacOS/TinyMeet Blood"
+TINYMEET_TEST_RES="$r" python3 -B -m unittest discover -s tests
+"$app/Contents/MacOS/TinyMeet Blood" --smoke "$r"
 mkdir -p "${target:h}"
 mv "$app" "$target"

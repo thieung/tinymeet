@@ -1,0 +1,44 @@
+Package {
+    name: "decoder"
+    entry: "decoder.main"
+    src: "."
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    test_caps: []
+    ffi: Ffi {
+        symbols: [
+            "AVAssetReader",
+            "AVAssetReaderTrackOutput",
+            "AVURLAsset",
+            "CFRelease",
+            "CMBlockBufferCopyDataBytes",
+            "CMSampleBufferGetDataBuffer",
+            "CMSampleBufferGetNumSamples",
+            "CMTimeGetSeconds",
+            "CMTimeMakeWithSeconds",
+            "NSMutableDictionary",
+            "NSNumber",
+            "NSString",
+            "NSURL",
+            "URLAssetWithURL:options:",
+            "addOutput:",
+            "assetReaderTrackOutputWithTrack:outputSettings:",
+            "assetReaderWithAsset:error:",
+            "canAddOutput:",
+            "copyNextSampleBuffer",
+            "dictionary",
+            "duration",
+            "fileURLWithPath:",
+            "firstObject",
+            "numberWithInt:",
+            "objc_autoreleasePoolPop",
+            "objc_autoreleasePoolPush",
+            "setObject:forKey:",
+            "setTimeRange:",
+            "startReading",
+            "status",
+            "stringWithUTF8String:",
+            "tracksWithMediaType:",
+        ]
+        macos: Link { frameworks: ["Foundation","AVFoundation","CoreMedia"] }
+    }
+}

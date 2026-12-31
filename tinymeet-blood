@@ -1,8 +1,0 @@
-#!/bin/zsh
-set -eu
-umask 077
-res="$HOME/Applications/TinyMeet Blood.app/Contents/Resources"
-if (( $# == 0 )) || [[ "$1" == open ]];then
-  exec /usr/bin/open "$HOME/Applications/TinyMeet Blood.app"
-fi
-exec "$res/tinymeet" "$res" "$@"

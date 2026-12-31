@@ -1,20 +1,22 @@
 namespace tinymeet
-priv fn load(path:str)->str needs {std.sys.Fs} {
-    std.sys.Fs.read_text(path) catch {_ => ""}
+priv fn read_utf8(path:str)->Option<str> needs {std.sys.Fs} {
+    let text=std.sys.Fs.read_text(path) catch {std.sys.IoError {}=>return .None, std.Malformed {}=>return .None}
+    .Some(move text)
 }
+priv fn load(path:str)->str needs {std.sys.Fs} { read_utf8(path) ?? "" }
 priv fn exists(path:str)->bool needs {std.sys.Fs} {
-    std.sys.Fs.exists(path) catch {_ => false}
+    std.sys.Fs.exists(path) catch {std.sys.IoError {}=> false}
 }
 priv fn output(program:str,args:Vec<str>,cwd:str="",limit:u64=0)->Option<str> needs {std.sys.Process} {
     let cmd=std.sys.command(program)
     cmd.args=args.clone()
     cmd.cwd=cwd.clone()
     cmd.timeout_ns=limit*1000000000
-    let result=std.sys.Process.run(cmd) catch {_ => return .None}
+    let result=std.sys.Process.run(cmd) catch {std.sys.IoError {}=>return .None, std.sys.Nonzero {}=> return .None}
     .Some(result.stdout.clone())
 }
 priv fn path_or(path:str)->str needs {std.sys.Fs} {
-    std.sys.Fs.resolve(path) catch {_ => path.clone()}
+    std.sys.Fs.resolve(path) catch {std.sys.IoError {}=> path.clone()}
 }
 priv fn auto_project()->str needs {std.sys.Fs,std.sys.Env} {
     let root=path_or(".")
@@ -23,16 +25,16 @@ priv fn auto_project()->str needs {std.sys.Fs,std.sys.Env} {
         for tag in [".git",".tinymeet/terms.txt","package.json","pyproject.toml","package.blood","Cargo.toml","go.mod"] {
             if exists("$root/$tag") { return root }
         }
-        root=std.path.parent(root) catch {_ => break}
+        root=std.path.parent(root) catch {std.NotFound {}=> break}
     }
     ""
 }
 priv fn safe_read(root:str,file:str)->str needs {std.sys.Fs} {
     if !file.starts_with("$root/") || path_or(file)!=file {return ""}
-    let st=std.sys.Fs.stat(file) catch {_ => return ""}
+    let st=std.sys.Fs.stat(file) catch {std.sys.IoError {}=> return ""}
     if st.kind!=.File || st.len>1500000 {return ""}
-    let data=std.sys.Fs.read_regular_bounded_nofollow(file,1500000) catch {_ => return ""}
-    let text=data.to_str() catch {_ => return ""}
+    let data=std.sys.Fs.read_regular_bounded_nofollow(file,1500000) catch {std.sys.IoError {}=> return ""}
+    let text=data.to_str() catch {std.Malformed {}=> return ""}
     if text.len()>49152 {text[0..text.floor_char_boundary(49152)].clone()} else {text}
 }
 priv fn blocked(name:str)->bool {
@@ -45,7 +47,7 @@ priv fn blocked(name:str)->bool {
 priv fn add_docs(root:str,path:str,depth:u64,mut docs:Vec<str>,mut visited:u64) needs {std.sys.Fs} {
     if depth>3 || visited>=180 || docs.len()>=128 || path_or(path)!=path {return}
     visited+=1
-    let rows=std.sys.Fs.list(path) catch {_ => return}
+    let rows=std.sys.Fs.list(path) catch {std.sys.IoError {}=> return}
     for entry in rows {
         let name=std.text.ascii_lower_str(entry.name)
         if blocked(name) {continue}
@@ -61,7 +63,7 @@ priv fn add_docs(root:str,path:str,depth:u64,mut docs:Vec<str>,mut visited:u64) 
 priv fn scan(root:str,extra:str)->(Vocab,str) needs {std.sys.Fs} {
     let docs:Vec<str> = []
     let manual=extra.clone()
-    let name=std.path.file_name(root) catch {_ => ""}
+    let name=if root=="" || root=="/" {""} else {std.path.file_name(root) catch {std.NotFound {}=>root.clone()}}
     if root!="" {
         for line in safe_read(root,"$root/.tinymeet/terms.txt").lines() {
             if !line.trim().starts_with("#") {manual.push(",$line")}
@@ -82,11 +84,15 @@ priv fn source(label:str,file:str,delta:f64)->Vec<std.json.Value> {
     [std.json.Value.Str(label.clone()),std.json.Value.Str(file.clone()),std.json.Value.from_f64(delta)]
 }
 priv fn decode_audio(res:str,file:str,terms:str,start:str)->Option<Vec<Word>> needs {std.sys.Process} {
-    let .Some(raw)=output("/bin/zsh",["-f","$res/audio.zsh",file.clone(),terms.clone(),start.clone()]) else {return .None}
+    let primary=output("$res/tm-media",["transcribe",file.clone(),start.clone(),terms.clone()])
+    let raw=if primary is .Some(json) {json.clone()} else {
+        let .Some(other)=output("$res/tm-media",["fallback",file.clone(),start.clone(),terms.clone()]) else {return .None}
+        other.clone()
+    }
     let words:Vec<Word> = []
     for line in raw.lines() {
         if line.trim().is_empty() {continue}
-        let batch:Vec<Word> = std.json.decode(line) catch {_ => return .None}
+        let batch:Vec<Word> = std.json.decode(line) catch {std.json.Bad {}=> return .None}
         for w in batch {
             if !w.text.trim().is_empty() && w.start>=0.0 && w.end>=w.start {words.push(w.clone())}
         }
@@ -99,8 +105,8 @@ priv fn transcribe(res:str,inputs:Vec<Vec<std.json.Value>>,mut vocab:Vocab,manua
         let sample=""
         for src in inputs {
             let file=src[1].as_str() ?? ""
-            let raw=output("/opt/homebrew/bin/ffprobe",["-v","error","-protocol_whitelist","file,pipe","-show_entries","format=duration","-of","csv=p=0",file.clone()],"",10) ?? ""
-            let length=std.num.parse_f64(raw.trim()) catch {_ => 0.0}
+            let raw=output("$res/tm-media",["duration",file.clone()],"",10) ?? ""
+            let length=std.num.parse_f64(raw.trim()) catch {std.Malformed {}=> 0.0}
             let positions:Vec<f64> = [0.0]
             if length>420.0 {positions.push(length*0.48);positions.push(length*0.85)}
             for at in positions {

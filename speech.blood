@@ -1,0 +1,43 @@
+namespace tinymeet
+
+priv fn sentence(text:str)->str {
+    let clean=std.text.join(std.text.split_whitespace(text)," ")
+    clean=std.text.trim_bytes(clean,|b:u8| -> bool {b==32u8 || b==46u8 || b==33u8 || b==63u8 || b==59u8})
+    if clean.is_empty() {""} else {"$clean."}
+}
+priv fn narration(analysis:str,summary:str,items:Vec<Item>)->Vec<str> {
+    let lines:Vec<str> = []
+    if analysis!="complete" {return move lines}
+    let actions=Set.new<str>()
+    let decisions:Vec<str> = []
+    for item in items {
+        if item.kind=="action" {let _=actions.insert(std.text.lower(sentence(item.quote)))}
+        if item.kind=="decision" {decisions.push(sentence(item.quote))}
+    }
+    let intro=if summary.trim().is_empty() {std.text.join(decisions," ")} else {summary.trim()}
+    let clauses:Vec<str> = []
+    for clause in intro.split(". ") {
+        if !clause.trim().is_empty() && !actions.contains(std.text.lower(sentence(clause))) {clauses.push(clause.clone())}
+    }
+    if !clauses.is_empty() {
+        let brief=sentence(std.text.join(clauses,". "))
+        lines.push("Tóm tắt cuộc họp. $brief")
+    }
+    let n:u64=0
+    for item in items {
+        if item.kind!="action" {continue}
+        n+=1
+        let text=sentence(item.quote)
+        if item.owner is .Some(owner) {
+            if !std.text.lower(text).contains(std.text.lower(owner)) {text.push(" Người phụ trách là ${sentence(owner)}")}
+        }
+        if item.due is .Some(due) {
+            if !std.text.lower(text).contains(std.text.lower(due)) {text.push(" Thời hạn là ${sentence(due)}")}
+        }
+        lines.push("Việc thứ $n. $text")
+    }
+    if n==0 {lines.push("Em chưa nhận diện được đầu việc nào. Anh kiểm tra lại biên bản nhé.")}
+    move lines
+}
+@derive(std.Json)
+priv struct Overview { retry:bool, message:str, paths:Vec<str>, lines:Vec<str> }

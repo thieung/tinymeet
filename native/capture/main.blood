@@ -1,0 +1,69 @@
+namespace capture
+// Feed real PCM sample buffers from a test WAV without opening any capture device.
+priv fn smoke(path:str,dir:str) ->u8 needs {Audio,PCM,std.sys.Fs,std.Unsafe} {
+    let d=delegate()
+    let asset=PCM.asset(PCM.assets(),url(path),0)
+    let .Some(track)=Audio.first(PCM.tracks(asset,Audio.string(Audio.strings(),c"soun"))) else {return 10u8}
+    let .Some(reader)=PCM.reader(PCM.readers(),asset,0) else {return 11u8}
+    let .Some(out)=PCM.output(PCM.outputs(),track,0) else {return 12u8}
+    PCM.add(reader,out)
+    if !PCM.start(reader) {return 13u8}
+    let mic=Track{path:"$dir/mic.wav"}
+    let system=Track{path:"$dir/system.wav"}
+    loop {
+        let p=Audio.pool()
+        defer Audio.drain(p)
+        let .Some(buf)=PCM.next(out) else {break}
+        defer PCM.release(buf)
+        let time=PCM.seconds(PCM.stamp(buf))
+        let gap=if time>1.0 {0.5} else {0.0}
+        Audio.deliver(d,0,buf,1)
+        if !append(mut mic,buf,time+0.25+gap) || !drain(mut system,samples(d,false)) {return 14u8}
+    }
+    if mic.frames<=system.frames || mic.peak<=0.0 {return 15u8}
+    finish(mic,system,dir,"")
+}
+priv fn record(dir:str,control:str) ->u8 needs {Audio,PCM,std.sys.Clock,std.sys.Fs,std.Unsafe,objc.BlockRuntime} {
+    let d=delegate()
+    let parent=Audio.parent()
+    if parent<=1 {return 3u8}
+    let .Some(stream)=open(d) else {return 3u8}
+    defer Audio.release(stream)
+    let mic=Track{path:"$dir/mic.wav"}
+    let system=Track{path:"$dir/system.wav"}
+    let last:u64=0
+    let warning=""
+    loop {
+        let p=Audio.pool()
+        defer Audio.drain(p)
+        pump()
+        if !drain(mut mic,samples(d,true)) || !drain(mut system,samples(d,false)) || Audio.lookup(d,Audio.sel(c"tmFailure"))!=0 {
+            warning="Bản thu bị gián đoạn. Hãy kiểm tra thiết bị âm thanh."
+            break
+        }
+        if Audio.parent()!=parent {warning="Ứng dụng đã đóng trong khi thu.";break}
+        if std.sys.Fs.exists("$control/stop") catch {std.sys.IoError {}=>true} {break}
+        if std.sys.Clock.now()-last>180000000 {
+            let levels:Vec<f64> = [mic.peak,system.peak]
+            std.sys.Fs.write_atomic("$control/levels",std.json.encode(levels)) catch {std.sys.IoError {}=>break}
+            last=std.sys.Clock.now()
+            mic.peak=0.0
+            system.peak=0.0
+        }
+    }
+    if !stop(stream,d) || !drain(mut mic,samples(d,true)) || !drain(mut system,samples(d,false)) {
+        warning="Không lưu được phần cuối bản thu."
+    }
+    finish(mic,system,dir,warning)
+}
+pub fn main()->u8 {
+    provide {std.Unsafe,std.sys.Host,Audio,PCM,objc.BlockSys,objc.DarwinBlockRuntime} {
+        let _=Audio.mask(63)
+        let p=Audio.pool()
+        defer Audio.drain(p)
+        let args=std.os.args()
+        if args.len()==3 && args[0]=="--smoke" {return smoke(args[1],args[2])}
+        if args.len()!=2 {return 2u8}
+        record(args[0],args[1])
+    }
+}

@@ -2,12 +2,13 @@
 const {readFileSync} = require("node:fs");
 const assert = require("node:assert/strict");
 const {runInNewContext} = require("node:vm");
+const {execFileSync} = require("node:child_process");
 const catalog = require("../assets/providers.json");
 const nodes = {};
 const messages = [];
 function node(id) {
   return nodes[id] ??= {
-    id, value: "", options: [], dataset: {}, parentElement: {},
+    id, hidden:false, value: "", options: [], dataset: {}, parentElement: {},
     add(option) { this.options.push(option); },
     replaceChildren(...options) { this.options = options; },
     classList: {toggle() {}}
@@ -21,8 +22,9 @@ const context = {
 runInNewContext(readFileSync(require.resolve("../assets/bridge.js"), "utf8"), context);
 function render(id, index=0, extra={}) {
   const {models} = catalog.find(p => p.id === id);
-  context.show({catalog, provider:id, model:models[index], phase:"idle", ready:true,
-                reading:false, retry:false, terms:"", ...extra});
+  const input={catalog, provider:id, model:models[index], phase:"idle", ready:true,
+                reading:false, retry:false, terms:"", ...extra};
+  context.show(JSON.parse(execFileSync(process.argv[2],["--presentation",JSON.stringify(input)])));
   assert.deepEqual(node("model").options.map(o=>o.value), models);
   assert.equal(node("provider").options.length, catalog.length);
 }

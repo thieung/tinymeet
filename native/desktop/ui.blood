@@ -1,0 +1,188 @@
+namespace desktop
+@derive(std.Json)
+priv struct Provider { id:str,name:str,models:Vec<str> }
+@derive(std.Json)
+priv struct View {
+    catalog:Vec<Provider>, provider:str="qwen", model:str="Qwen3-4B", phase:str="idle",
+    message:str="",terms:str="",project:str="",ready:bool=false,retry:bool=false,
+    reading:bool=false,canSpeak:bool=false
+}
+@derive(std.Json)
+priv struct Report {retry:bool,message:str,paths:Vec<str>,lines:Vec<str>}
+priv struct Window { win:Obj, web:Obj }
+priv struct State {
+    res:str, home:str, root:str, dir:str, prefs:Obj, delegate:Obj, main:Window, voiceItem:Obj,
+    ui:View, autoRead:bool=true, current:str="",project:str="",review:Option<Window> = .None,
+    paths:Vec<str> = [], lines:Vec<str> = [], job:Option<Obj> = .None,
+    speech:Option<Obj> = .None, audio:Option<Obj> = .None, index:u64=0, next:u64=0,
+    started:u64=0, capture:str="", last:u64=0, testing:bool=false, paused:bool=false, quit:bool=false
+}
+priv fn read(path:str)->str needs {std.sys.Fs} {std.sys.Fs.read_text(path) catch {std.sys.IoError {}=>"", std.Malformed {}=>""}}
+priv fn core(res:str,args:Vec<str>)->str needs {std.sys.Process} {
+    let cmd=std.sys.command("$res/tinymeet")
+    cmd.args=[res.clone()]
+    for a in args {cmd.args.push(a.clone())}
+    let out=std.sys.Process.run(cmd) catch {std.sys.IoError {}=>return "", std.sys.Nonzero {}=>return ""}
+    out.stdout.trim()
+}
+priv fn choose(mut s:State,id:str,model:str)->bool needs {Mac} {
+    for entry in s.ui.catalog {
+        if entry.id!=id || entry.models.is_empty() {continue}
+        let key="model.$id"
+        let m=if model=="" {get(s.prefs,key)} else {model.clone()}
+        if !entry.models.contains(m) {
+            if !model.is_empty() {return false}
+            m=entry.models[0].clone()
+        }
+        s.ui.provider=id.clone()
+        s.ui.model=m.clone()
+        Mac.set(s.prefs,ns(m),ns(key))
+        return true
+    }
+    false
+}
+priv fn make_window(d:Obj,review:bool)->Window needs {Mac} {
+    let rect=if review {Frame{w:816.0,h:690.0}} else {Frame{w:594.0,h:726.0}}
+    let win=Mac.window(Mac.alloc(Mac.windows()),rect,15,2,false)
+    Mac.releaseClosed(win,false)
+    if !review {Mac.delegate(win,d)}
+    Mac.title(win,ns(if review {"TinyMeet Blood · Nghe lại"} else {"TinyMeet Blood"}))
+    let cfg=Mac.new(Mac.configs())
+    defer Mac.release(cfg)
+    Mac.store(cfg,Mac.ephemeral(Mac.stores()))
+    Mac.handler(Mac.controller(cfg),d,ns(if review {"seek"} else {"native"}))
+    let web=Mac.web(Mac.alloc(Mac.webviews()),rect,cfg)
+    Mac.view(win,web)
+    Mac.release(web)
+    Mac.center(win)
+    Window{win,web}
+}
+priv fn load_page(w:Window,html:str) needs {Mac} {
+    let policy="<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'\">"
+    let _=Mac.html(w.web,ns(html.replace("<head>","<head>$policy")),0)
+}
+priv fn menu(app:Obj,d:Obj)->Obj needs {Mac} {
+    let bar=Mac.auto(Mac.new(Mac.menus()))
+    let fileMenu=Mac.auto(Mac.new(Mac.menus()))
+    let editMenu=Mac.auto(Mac.new(Mac.menus()))
+    Mac.submenu(Mac.item(bar,ns("TinyMeet"),0,ns("")),fileMenu)
+    Mac.submenu(Mac.item(bar,ns("Sửa"),0,ns("")),editMenu)
+    Mac.title(editMenu,ns("Sửa"))
+    let voice=Mac.item(fileMenu,ns("Tự đọc tóm tắt và đầu việc bằng giọng Trúc Ly"),Mac.sel(c"tmToggle:"),ns(""))
+    Mac.target(voice,d)
+    let pause=Mac.item(fileMenu,ns("Phát / Tạm dừng"),Mac.sel(c"tmPause:"),ns("p"))
+    Mac.target(pause,d)
+    let _=Mac.item(fileMenu,ns("Thoát TinyMeet"),Mac.sel(c"terminate:"),ns("q"))
+    let _=Mac.item(editMenu,ns("Cắt"),Mac.sel(c"cut:"),ns("x"))
+    let _=Mac.item(editMenu,ns("Sao chép"),Mac.sel(c"copy:"),ns("c"))
+    let _=Mac.item(editMenu,ns("Dán"),Mac.sel(c"paste:"),ns("v"))
+    let _=Mac.item(editMenu,ns("Chọn tất cả"),Mac.sel(c"selectAll:"),ns("a"))
+    Mac.menu(app,bar)
+    voice
+}
+priv fn refresh(mut s:State) needs {Mac} {
+    let idle=s.ui.phase=="idle"
+    Mac.associate(s.delegate,Mac.sel(c"tmBusy"),if idle {0} else {s.main.win.raw},0)
+    Mac.state(s.voiceItem,if s.autoRead {1} else {0})
+    s.ui.project=std.path.file_name(s.project) catch {std.NotFound {}=>""}
+    s.ui.ready=idle && !s.current.is_empty()
+    s.ui.canSpeak=s.ui.ready && !s.ui.retry && !s.lines.is_empty()
+    let ui=s.ui.clone()
+    if ui.reading {ui.message="Trúc Ly đang đọc tóm tắt và đầu việc…\n${s.ui.message}"}
+    Mac.js(s.main.web,ns("show(${std.json.encode(present(ui))})"),0)
+}
+priv fn panel(root:str,action:str)->str needs {Mac} {
+    let p=Mac.panel(Mac.panels())
+    Mac.dirs(p,action!="choose")
+    Mac.regular(p,action=="choose")
+    if action=="history" {Mac.directory(p,file(root))}
+    Mac.prompt(p,ns(if action=="history" {"Mở biên bản"} else if action=="choose" {"Chép lời"} else {"Dùng project"}))
+    if Mac.modal(p)!=1 {return ""}
+    let .Some(url)=Mac.url(p) else {return ""}
+    text(Mac.path(url))
+}
+priv fn launch(exe:str,args:Vec<str>,log:str)->Option<Obj> needs {Mac,std.sys.Fs} {
+    let task=Mac.new(Mac.tasks())
+    let array=Mac.array(Mac.arrays())
+    for arg in args {Mac.add(array,ns(arg))}
+    Mac.executable(task,file(exe))
+    Mac.arguments(task,array)
+    Mac.stderr(task,Mac.nullFile(Mac.files()))
+    if log=="" {Mac.stdout(task,Mac.nullFile(Mac.files()))} else {
+        std.sys.Fs.write_atomic(log,"") catch {std.sys.IoError {}=>{Mac.release(task);return .None}}
+        let .Some(out)=Mac.writer(Mac.files(),ns(log)) else {Mac.release(task);return .None}
+        Mac.stdout(task,out)
+    }
+    if !Mac.start(task,0) {Mac.release(task);return .None}
+    .Some(task)
+}
+priv fn status(s:State,message:str) needs {Mac} {
+    if s.review is .Some(w) {Mac.js(w.web,ns("playbackStatus(${std.json.encode(message)})"),0)}
+}
+priv fn stop_audio(mut s:State) needs {Mac} {
+    if s.audio is .Some(a) {Mac.stop(a);Mac.release(a)}
+    s.audio=.None
+    s.paused=false
+}
+priv fn stop_speech(mut s:State) needs {Mac,std.sys.Fs} {
+    if !s.ui.reading {return}
+    stop_audio(mut s)
+    if s.speech is .Some(task) {
+        if Mac.running(task) {Mac.terminate(task);Mac.wait(task)}
+        Mac.release(task)
+        s.speech=.None
+    }
+    s.ui.reading=false
+    std.sys.Fs.remove_tree("${s.dir}/voice") catch {std.sys.IoError {}=>()}
+}
+priv fn play(mut s:State,path:str,time:f64)->bool needs {Mac} {
+    stop_audio(mut s)
+    let .Some(player)=Mac.player(Mac.alloc(Mac.players()),file(path),0) else {return false}
+    Mac.seek(player,std.num.min(time,Mac.duration(player)))
+    if s.ui.reading {Mac.volume(player,0.8)}
+    if s.testing {Mac.volume(player,0.0)}
+    if !Mac.play(player) {Mac.release(player);return false}
+    s.audio=.Some(player)
+    true
+}
+priv fn speak(mut s:State) needs {Mac,std.sys.Fs} {
+    if s.ui.retry || s.lines.is_empty() {return}
+    stop_speech(mut s)
+    stop_audio(mut s)
+    let dir="${s.dir}/voice"
+    let base="${s.home}/Library/Application Support/TinyMeet Blood"
+    s.ui.reading=true
+    s.index=0
+    s.next=0
+    std.sys.Fs.create_dir_mode(dir,448) catch {std.sys.IoError {}=>{stop_speech(mut s);return}}
+    std.sys.Fs.write_atomic("$dir/script.json",std.json.encode(s.lines)) catch {std.sys.IoError {}=>{stop_speech(mut s);return}}
+    s.speech=launch("/usr/bin/sandbox-exec",["-p","(version 1)(allow default)(deny network*)","/usr/bin/env","-i",
+        "HOME=${s.home}","TMPDIR=${s.dir}","PATH=/opt/homebrew/bin:/usr/bin:/bin","HF_HOME=$base/hf","HF_HUB_OFFLINE=1",
+        "HF_HUB_DISABLE_TELEMETRY=1","TOKENIZERS_PARALLELISM=false","${s.res}/tm-voice","$base/venv/bin/python",dir.clone()],"")
+    if s.speech.is_none() {stop_speech(mut s);s.ui.message.push("\nKhông khởi động được giọng đọc.")}
+}
+priv fn tick_audio(mut s:State) needs {Mac,std.sys.Fs,std.sys.Clock} {
+    if s.audio is .Some(a) {
+        if Mac.playing(a) || s.paused {return}
+        stop_audio(mut s)
+        if !s.ui.reading {status(s,"Đã phát xong");return}
+        s.next=std.sys.Clock.now()+600000000
+    }
+    if !s.ui.reading || std.sys.Clock.now()<s.next {return}
+    let dir="${s.dir}/voice"
+    let n=std.num.parse_u64(read("$dir/ready")) catch {_=>0}
+    if s.index<n && s.index<s.lines.len() {
+        let path="$dir/${s.index}.wav"
+        if play(mut s,path,0.0) {s.index+=1;return}
+    } else if s.speech is .Some(p) {
+        if Mac.running(p) {return}
+        if Mac.exitCode(p)==0 && s.index==s.lines.len() {
+            stop_speech(mut s)
+            refresh(mut s)
+            return
+        }
+    }
+    stop_speech(mut s)
+    s.ui.message.push("\nKhông tạo được giọng Trúc Ly. Biên bản vẫn được giữ trên máy.")
+    refresh(mut s)
+}

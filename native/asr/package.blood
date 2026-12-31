@@ -1,0 +1,11 @@
+Package {
+    name: "asr"
+    entry: "asr.main"
+    src: "."
+    caps: [.Stdio, .Env]
+    test_caps: []
+    ffi: Ffi {
+        symbols: ["read","tinyasr_load_file","tinyasr_set_threads","tinyasr_file_new","tinyasr_file_set_context","tinyasr_file_push","tinyasr_file_next","tinyasr_file_finish","tinyasr_file_free","tinyasr_free"]
+        macos: Link { lib_dirs: ["vendor/lib"], libs: ["tinyasr"] }
+    }
+}

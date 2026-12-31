@@ -26,3 +26,10 @@ for(const b of document.querySelectorAll(".cue")) b.onclick=async()=>{
     playbackStatus(b.textContent);
   }catch(e){playbackStatus("Không phát được. Kiểm tra file gốc hoặc mở biên bản trong TinyMeet.")}
 };
+if(nativePlayer){
+ const toggle=document.createElement("button");
+ toggle.type="button";
+ toggle.textContent="Phát / Tạm dừng";
+ toggle.onclick=()=>nativePlayer.postMessage({action:"pause"});
+ info.before(toggle);
+}

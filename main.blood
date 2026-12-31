@@ -8,23 +8,21 @@ priv fn analyze(res:str,parts:Vec<Segment>,choice:Choice,mut warnings:Vec<str>)-
     let .Some(temp)=output("/usr/bin/mktemp",["-d","${std.sys.temp_dir()}/tinymeet.XXXXXXXX"]) else {return .None}
     let root=temp.trim()
     if !root.contains("/tinymeet.") {return .None}
+    defer {std.sys.Fs.remove_tree(root) catch {std.sys.IoError {}=>warnings.push("Không dọn được dữ liệu tạm sau khi tổng hợp.")}}
     let request=if cloud {load("$res/context.txt")} else {""}
+    if cloud && request.trim().is_empty() {return .None}
     for i in 0..parts.len() {
         request.push("\n[${i+1},${std.json.encode(parts[i].source)},${std.json.encode(parts[i].text)}]")
     }
     if !cloud {request=request.trim()}
     if cloud && parts.len()<=5 {request.push(load("$res/short.txt"))}
-    std.sys.write_text("$root/request",request) catch {_ => {std.sys.Fs.remove_tree(root) catch {_=>()};return .None}}
-    let status=if !cloud {
-        output("/bin/zsh",["-f","$res/offline.zsh","analyze","$root/request"],root,1800)
+    let result:Reply=if cloud {
+        let .Some(response)=subscription(choice,res,root,request,mut warnings) else {return .None}
+        move response
     } else {
-        output("/usr/bin/python3",["-I","-B","$res/subscriptions.py",choice.id.clone(),choice.model.clone()],root,700)
+        let .Some(response)=local_analysis(res,root,parts,request) else {return .None}
+        move response
     }
-    let failure=load("$root/failure").trim()
-    if !failure.is_empty() {warnings.push("CLI · $failure")}
-    std.sys.Fs.remove_tree(root) catch {_ => ()}
-    let .Some(reply)=status else {return .None}
-    let result:Reply=std.json.decode(reply) catch {_ => return .None}
     let .Some(rows)=verify_items(parts,result) else {return .None}
     .Some((move rows,result.summary.trim(),result.resolved_model.clone()))
 }
@@ -52,14 +50,14 @@ priv fn save(res:str,folder:str,mut data:Meeting,local:bool,choice:Choice) ->u8 
             data.analysis="complete"
         } else {
             data.analysis="failed"
-            for hint in warnings {data.warnings.push(hint.clone());std.sys.Stdio.eprintln(hint)}
             data.warnings.push("${data.engine} chưa trả kết quả hợp lệ. Đã giữ lời thoại để thử lại.")
             std.sys.Stdio.eprintln("Đã lưu lời thoại. Chưa phân tích được bằng ${data.engine}.")
         }
+        for hint in warnings {data.warnings.push(hint.clone());std.sys.Stdio.eprintln(hint)}
         data.analysis_seconds=(std.sys.Clock.now()-start).to_f64()/1000000000.0
         if choice.id=="codex" {data.codex_seconds=data.analysis_seconds}
     }
-    let (md,words)=markdown(data,std.path.file_name(folder) catch {_ => "TinyMeet"})
+    let (md,words)=markdown(data,std.path.file_name(folder) catch {std.NotFound {}=> "TinyMeet"})
     std.sys.Fs.write_atomic("$folder/meeting.json",std.json.encode(data))?
     std.sys.Fs.write_atomic("$folder/transcript.md",words)?
     std.sys.Fs.write_atomic("$folder/review.html",review(data,load("$res/style.css"),load("$res/media.js")))?
@@ -69,16 +67,16 @@ priv fn save(res:str,folder:str,mut data:Meeting,local:bool,choice:Choice) ->u8 
     0u8
 }
 priv fn read_saved(src:str)->Option<Meeting> needs {std.sys.Fs} {
-    let info=std.sys.Fs.stat(src) catch {_=>return .None}
+    let info=std.sys.Fs.stat(src) catch {std.sys.IoError {}=>return .None}
     let dir=src.clone()
     if info.kind==.File {
-        let leaf=std.path.file_name(src) catch {_=>return .None}
+        let leaf=std.path.file_name(src) catch {std.NotFound {}=>return .None}
         let names:Vec<str> = ["minutes.md","meeting.json","transcription.json","review.html","transcript.md"]; if !names.contains(leaf) {return .None}
-        dir=std.path.parent(src) catch {_=>return .None}
+        dir=std.path.parent(src) catch {std.NotFound {}=>return .None}
     }
     if !exists("$dir/meeting.json") && !exists("$dir/transcription.json") {return .None}
     let file=if exists("$dir/meeting.json") {"$dir/meeting.json"} else {"$dir/transcription.json"}
-    let data:Meeting=std.json.decode(load(file)) catch {_=>return .None}
+    let data:Meeting=std.json.decode(load(file)) catch {std.json.Bad {}=>return .None}
     if data.segments.is_empty() {return .None}
     for item in data.items {
         for i in item.evidence {if i==0 || i>data.segments.len() {return .None}}
@@ -105,7 +103,7 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
         return 0u8
     }
     if cmd=="list" || cmd=="latest" {
-        let files=std.sys.Fs.list(base) catch {_=>return problem("Chưa có biên bản.")}
+        let files=std.sys.Fs.list(base) catch {std.sys.IoError {}=>return problem("Chưa có biên bản.")}
         let count:u64=0
         for j in 0..files.len() {
             let p="$base/${files[files.len()-1-j].name}/minutes.md"
@@ -151,7 +149,7 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
     }
     if local && (!provider.is_empty() || !model.is_empty()) {return problem("--local-only chỉ chép lời, không chọn model.")}
     if provider.is_empty() {provider="qwen"}
-    let providers:Vec<Provider> = std.json.decode(load("$res/providers.json")) catch {_=>return problem("Thiếu danh sách model.")}
+    let providers:Vec<Provider> = std.json.decode(load("$res/providers.json")) catch {std.json.Bad {}=>return problem("Thiếu danh sách model.")}
     let .Some(choice)=select_model(providers,provider,model) else {return problem("Sai nhà cung cấp hoặc model. Xem tinymeet-blood models.")}
     if project!="" && !exists(project) {return problem("Không tìm thấy project.")}
     if cmd=="vocab" {
@@ -164,8 +162,20 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
     let day=output("/bin/date",["+%Y-%m-%d_%H%M%S"]) ?? "TinyMeet"
     let suffix=std.sys.Clock.now()
     let folder="$out/${day.trim()}-$suffix"
-    if cmd=="review" || cmd=="analyze" {
+    if cmd=="describe" || cmd=="review" || cmd=="analyze" {
         let .Some(data)=read_saved(src) else {return problem("Không đọc được dữ liệu TinyMeet.")}
+        if cmd=="describe" {
+            let paths:Vec<str> = []
+            for row in data.inputs {paths.push(row[1].as_str() ?? "")}
+            let count:u64=0
+            for item in data.items {if item.kind=="action" {count+=1}}
+            let retry=data.analysis!="complete"
+            let lines=narration(data.analysis,data.summary,data.items)
+            let message=if retry {"Đã chép lời"} else {"${data.analysis_model} · $count đầu việc cần rà"}
+            for warning in data.warnings {message.push("\n$warning")}
+            std.sys.Stdio.write_out(std.json.encode(Overview{retry,message:move message,paths:move paths,lines:move lines}))?
+            return 0u8
+        }
         if cmd=="review" {
             std.sys.Stdio.write_out(review(data,load("$res/style.css"),load("$res/media.js")))?
             return 0u8
@@ -178,12 +188,12 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
     let inputs:Vec<Vec<std.json.Value>> = []
     let warning=""
     if cmd=="recover" {
-        let meta:Capture=std.json.decode(load("$src/capture.json")) catch {_=>Capture{warning:"Thiếu mốc đồng bộ hai kênh."}}
+        let meta:Capture=std.json.decode(load("$src/capture.json")) catch {std.json.Bad {}=>Capture{warning:"Thiếu mốc đồng bộ hai kênh."}}
         warning=meta.warning.clone()
         if exists("$src/mic.wav") {inputs.push(source("Mic","$src/mic.wav",meta.mic))}
         if exists("$src/system.wav") {inputs.push(source("Hệ thống","$src/system.wav",meta.system))}
         if inputs.len()<2 {warning.push(" Thiếu một nguồn thu.")}
-        if (std.path.parent(src) catch {_=>""})==base && out==base && !exists("$src/meeting.json") && !exists("$src/transcription.json") {folder=src.clone()}
+        if (std.path.parent(src) catch {std.NotFound {}=>"/"})==base && out==base && !exists("$src/meeting.json") && !exists("$src/transcription.json") {folder=src.clone()}
     } else if cmd=="import" {inputs.push(source("File",src,0.0))} else {return problem("Lệnh không hợp lệ.")}
     let (vocab,terms)=scan(project,manual)
     let .Some(data)=transcribe(res,inputs,mut vocab,terms) else {return problem("Không nhận được lời nói. Kiểm tra file, nguồn âm và FFmpeg.")}
@@ -192,6 +202,15 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
 }
 pub fn main()->u8 {
     provide {std.sys.Host} {
-        run(std.os.args()) catch {_=>problem("Không đọc hoặc ghi được dữ liệu TinyMeet.")}
+        let args=std.os.args()
+        if args.is_empty() || !args[0].starts_with("/") {
+            let exe=std.sys.Process.self_path() catch {std.sys.IoError {}=>return 1u8}
+            let res=std.path.parent(exe) catch {std.NotFound {}=>return 1u8}
+            let full:Vec<str> = [res.clone()]
+            if args.is_empty() {full.push("open")}
+            for a in args {full.push(a.clone())}
+            args=move full
+        }
+        run(args) catch {std.sys.IoError {}=>problem("Không đọc hoặc ghi được dữ liệu TinyMeet.")}
     }
 }

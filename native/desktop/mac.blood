@@ -1,0 +1,166 @@
+namespace desktop
+
+@derive(Copy) @repr(transparent)
+priv struct Obj { priv raw:u64 }
+@derive(Copy) @repr(C)
+priv struct Frame { x:f64=0.0,y:f64=0.0,w:f64,h:f64 }
+
+priv extern service Mac {
+    fn pool()->u64 = "objc_autoreleasePoolPush"
+    fn drain(p:u64) = "objc_autoreleasePoolPop"
+    fn mask(mode:u16)->u16 = "umask"
+    fn sel(s:std.ffi.CStr)->u64 = "sel_registerName"
+    fn subclass(base:Obj,s:std.ffi.CStr,size:u64)->Obj = "objc_allocateClassPair"
+    fn register(cls:Obj) = "objc_registerClassPair"
+    fn method(cls:Obj,sel:u64,imp:u64,types:std.ffi.CStr)->bool = "class_addMethod"
+    fn associate(o:Obj,k:u64,v:u64,policy:u64) = "objc_setAssociatedObject"
+    fn lookup(o:Obj,k:u64)->u64 = "objc_getAssociatedObject"
+    @c_symbol("tm_received") fn receive()->std.ffi.CFn<fn(u64,u64,u64,u64) -> ()>
+    @c_symbol("tm_menu") fn action()->std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    @c_symbol("tm_quit") fn quit()->std.ffi.CFn<fn(u64,u64,u64) -> u64>
+    @c_symbol("tm_close") fn closeCheck()->std.ffi.CFn<fn(u64,u64,u64) -> bool>
+    @objc_class("NSObject") fn object()->Obj
+    @objc_class("NSApplication") fn apps()->Obj
+    @objc_class("NSWindow") fn windows()->Obj
+    @objc_class("NSString") fn strings()->Obj
+    @objc_class("NSMutableArray") fn arrays()->Obj
+    @objc_class("NSDate") fn dates()->Obj
+    @objc_class("NSURL") fn urls()->Obj
+    @objc_class("NSUserDefaults") fn defaults()->Obj
+    @objc_class("AVAudioPlayer") fn players()->Obj
+    @objc_class("NSOpenPanel") fn panels()->Obj
+    @objc_class("NSMenu") fn menus()->Obj
+    @objc_class("NSTask") fn tasks()->Obj
+    @objc_class("NSFileHandle") fn files()->Obj
+    @objc_class("WKWebViewConfiguration") fn configs()->Obj
+    @objc_class("WKWebsiteDataStore") fn stores()->Obj
+    @objc_class("WKWebView") fn webviews()->Obj
+    @objc("new") fn new(cls:Obj)->Obj
+    @objc("alloc") fn alloc(cls:Obj)->Obj
+    @objc("retain") fn retain(o:Obj)->Obj
+    @objc("autorelease") fn auto(o:Obj)->Obj
+    @objc("release") fn release(o:Obj)
+    @objc("isKindOfClass:") fn kind(o:Obj,cls:Obj)->bool
+    @objc("stringWithUTF8String:") fn string(cls:Obj,s:std.ffi.CStr)->Obj
+    @objc("UTF8String") fn utf8(o:Obj)->std.ffi.CStr
+    @objc("fileURLWithPath:") fn file(cls:Obj,s:Obj)->Obj
+    @objc("path") fn path(url:Obj)->Obj
+    @objc("array") fn array(cls:Obj)->Obj
+    @objc("addObject:") fn add(arr:Obj,o:Obj)
+    @objc("firstObject") fn first(arr:Obj)->Option<Obj>
+    @objc("removeObjectAtIndex:") fn remove(arr:Obj,i:u64)
+    @objc("objectForKey:") fn get(o:Obj,k:Obj)->Option<Obj>
+    @objc("standardUserDefaults") fn prefs(cls:Obj)->Obj
+    @objc("setObject:forKey:") fn set(o:Obj,v:Obj,k:Obj)
+    @objc("sharedApplication") fn shared(cls:Obj)->Obj
+    @objc("setActivationPolicy:") fn policy(app:Obj,p:i64)->bool
+    @objc("finishLaunching") fn launch(app:Obj)
+    @objc("setDelegate:") fn delegate(app:Obj,d:Obj)
+    @objc("activateIgnoringOtherApps:") fn activate(app:Obj,yes:bool)
+    @objc("dateWithTimeIntervalSinceNow:") fn after(cls:Obj,s:f64)->Obj
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn poll(app:Obj,mask:u64,d:Obj,mode:Obj,remove:bool)->Option<Obj>
+    @objc("sendEvent:") fn send(app:Obj,e:Obj)
+    @objc("updateWindows") fn update(app:Obj)
+    @objc("initWithContentRect:styleMask:backing:defer:") fn window(o:Obj,move frame:Frame,style:u64,backing:u64,later:bool)->Obj
+    @objc("setTitle:") fn title(w:Obj,s:Obj)
+    @objc("setReleasedWhenClosed:") fn releaseClosed(w:Obj,yes:bool)
+    @objc("setContentView:") fn view(w:Obj,v:Obj)
+    @objc("center") fn center(w:Obj)
+    @objc("makeKeyAndOrderFront:") fn show(w:Obj,sender:u64)
+    @objc("isVisible") fn visible(w:Obj)->bool
+    @objc("isMiniaturized") fn mini(w:Obj)->bool
+    @objc("close") fn close(o:Obj)
+    @objc("addItemWithTitle:action:keyEquivalent:") fn item(menu:Obj,title:Obj,sel:u64,key:Obj)->Obj
+    @objc("setSubmenu:") fn submenu(item:Obj,sub:Obj)
+    @objc("setTarget:") fn target(item:Obj,target:Obj)
+    @objc("setState:") fn state(item:Obj,n:i64)
+    @objc("setMainMenu:") fn menu(app:Obj,menu:Obj)
+    @objc("nonPersistentDataStore") fn ephemeral(cls:Obj)->Obj
+    @objc("setWebsiteDataStore:") fn store(cfg:Obj,data:Obj)
+    @objc("userContentController") fn controller(cfg:Obj)->Obj
+    @objc("addScriptMessageHandler:name:") fn handler(controller:Obj,d:Obj,name:Obj)
+    @objc("initWithFrame:configuration:") fn web(view:Obj,move frame:Frame,cfg:Obj)->Obj
+    @objc("loadHTMLString:baseURL:") fn html(view:Obj,s:Obj,url:u64)->Option<Obj>
+    @objc("evaluateJavaScript:completionHandler:") fn js(view:Obj,s:Obj,cb:u64)
+    @objc("frameInfo") fn frame(msg:Obj)->Obj
+    @objc("isMainFrame") fn mainFrame(frame:Obj)->bool
+    @objc("webView") fn source(msg:Obj)->Option<Obj>
+    @objc("URL") fn url(o:Obj)->Option<Obj>
+    @objc("absoluteString") fn absolute(o:Obj)->Obj
+    @objc("body") fn body(msg:Obj)->Obj
+    @objc("stringValue") fn numeric(o:Obj)->Obj
+    @objc_class("NSNumber") fn numbers()->Obj
+    @objc_class("NSDictionary") fn dicts()->Obj
+    @objc("boolValue") fn boolean(o:Obj)->bool
+    @objc("setBool:forKey:") fn setBool(o:Obj,b:bool,k:Obj)
+    @objc("openPanel") fn panel(cls:Obj)->Obj
+    @objc("setCanChooseDirectories:") fn dirs(p:Obj,yes:bool)
+    @objc("setCanChooseFiles:") fn regular(p:Obj,yes:bool)
+    @objc("setDirectoryURL:") fn directory(p:Obj,url:Obj)
+    @objc("setPrompt:") fn prompt(p:Obj,title:Obj)
+    @objc("runModal") fn modal(p:Obj)->i64
+    @objc("setExecutableURL:") fn executable(task:Obj,url:Obj)
+    @objc("setArguments:") fn arguments(task:Obj,args:Obj)
+    @objc("fileHandleForWritingAtPath:") fn writer(cls:Obj,path:Obj)->Option<Obj>
+    @objc("fileHandleWithNullDevice") fn nullFile(cls:Obj)->Obj
+    @objc("setStandardOutput:") fn stdout(task:Obj,file:Obj)
+    @objc("setStandardError:") fn stderr(task:Obj,file:Obj)
+    @objc("launchAndReturnError:") fn start(task:Obj,error:u64)->bool
+    @objc("isRunning") fn running(task:Obj)->bool
+    @objc("terminationStatus") fn exitCode(task:Obj)->i32
+    @objc("terminate") fn terminate(task:Obj)
+    @objc("waitUntilExit") fn wait(task:Obj)
+    @objc("initWithContentsOfURL:error:") fn player(o:Obj,url:Obj,error:u64)->Option<Obj>
+    @objc("setCurrentTime:") fn seek(o:Obj,time:f64)
+    @objc("currentTime") fn position(o:Obj)->f64
+    @objc("duration") fn duration(o:Obj)->f64
+    @objc("setVolume:") fn volume(o:Obj,v:f32)
+    @objc("play") fn play(o:Obj)->bool
+    @objc("isPlaying") fn playing(o:Obj)->bool
+    @objc("pause") fn pause(o:Obj)
+    @objc("stop") fn stop(o:Obj)
+}
+priv fn ns(s:str)->Obj needs {Mac} {
+    provide {std.mem.Arena} {
+        let cstr=std.ffi.CStr.from_str(s) catch {std.Malformed {}=>c""}
+        Mac.string(Mac.strings(),cstr)
+    }
+}
+priv fn text(o:Obj)->str needs {Mac} {Mac.utf8(o).to_str() ?? ""}
+priv fn file(s:str)->Obj needs {Mac} {Mac.file(Mac.urls(),ns(s))}
+priv fn get(d:Obj,k:str)->str needs {Mac} {
+    if Mac.get(d,ns(k)) is .Some(v) {if Mac.kind(v,Mac.strings()) {return text(v)}}
+    ""
+}
+priv fn queue(d:Obj)->Obj needs {Mac} {Obj{raw:Mac.lookup(d,Mac.sel(c"tmQueue"))}}
+@c_fn("tm_received")
+pub fn received(d:u64,_sel:u64,_controller:u64,msg:u64) {
+    provide {Mac} {
+        let message=Obj{raw:msg}
+        if Mac.mainFrame(Mac.frame(message)) {Mac.add(queue(Obj{raw:d}),message)}
+    }
+}
+@c_fn("tm_menu")
+pub fn clicked(d:u64,sel:u64,_item:u64) {
+    provide {Mac} {Mac.add(queue(Obj{raw:d}),ns(if sel==Mac.sel(c"tmToggle:") {"voice"} else {"pause"}))}
+}
+@c_fn("tm_close")
+pub fn can_close(d:u64,_sel:u64,_win:u64)->bool {
+    provide {Mac} {Mac.lookup(Obj{raw:d},Mac.sel(c"tmBusy"))==0}
+}
+@c_fn("tm_quit")
+pub fn quit(d:u64,_sel:u64,_app:u64)->u64 {
+    provide {Mac} {Mac.add(queue(Obj{raw:d}),ns("quit"));0}
+}
+priv fn delegate()->Obj needs {Mac} {
+    let cls=Mac.subclass(Mac.object(),c"TinyMeetDelegate",0)
+    let _=Mac.method(cls,Mac.sel(c"userContentController:didReceiveScriptMessage:"),Mac.receive().raw(),c"v@:@@")
+    let _=Mac.method(cls,Mac.sel(c"windowShouldClose:"),Mac.closeCheck().raw(),c"B@:@")
+    let _=Mac.method(cls,Mac.sel(c"applicationShouldTerminate:"),Mac.quit().raw(),c"Q@:@")
+    let _=Mac.method(cls,Mac.sel(c"tmToggle:"),Mac.action().raw(),c"v@:@")
+    let _=Mac.method(cls,Mac.sel(c"tmPause:"),Mac.action().raw(),c"v@:@")
+    Mac.register(cls)
+    let d=Mac.new(cls)
+    Mac.associate(d,Mac.sel(c"tmQueue"),Mac.array(Mac.arrays()).raw,1)
+    d
+}

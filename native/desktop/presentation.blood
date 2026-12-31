@@ -1,0 +1,47 @@
+namespace desktop
+
+// WebKit mirrors this presentation. Choices, privacy text and enabled controls are decided here.
+@derive(std.Json)
+priv struct Presentation {
+    provider:str,model:str,providers:Vec<Vec<str>>,models:Vec<Vec<str>>,
+    labels:Vec<Vec<str>>,hidden:Vec<str>,terms:str,remote:bool,recording:bool
+}
+priv fn label(id:str)->str {
+    if id=="Qwen3-4B" {return "Qwen3 4B"}
+    if id=="opus" {return "Claude Opus"}
+    if id=="sonnet" {return "Claude Sonnet"}
+    if id=="haiku" {return "Claude Haiku"}
+    if id.starts_with("gpt-") {return id.replace("gpt-","GPT-").replace("-astra"," Astra").replace("-sol"," Sol")}
+    let words:Vec<str> = []
+    for part in id.replace("gemini-4-","").replace("gemini-","").split("-") {
+        if part.len()>0 && part.byte(0)<128u8 {words.push("${std.text.upper(part[0..1])}${part[1..part.len()]}")}
+    }
+    std.text.join(words," · ")
+}
+priv fn present(ui:View)->Presentation {
+    let providers:Vec<Vec<str>> = []
+    let models:Vec<Vec<str>> = []
+    let hidden:Vec<str> = []
+    let remote=ui.provider!="qwen"
+    let privacy="Chép lời, tổng hợp và đọc biên bản trên máy."
+    for p in ui.catalog {
+        providers.push([p.name.clone(),p.id.clone()])
+        if p.id==ui.provider {
+            for model in p.models {models.push([label(model),model.clone()])}
+            if remote {privacy="Gửi lời thoại cho ${p.name} qua CLI đăng nhập bằng tài khoản. Audio ở lại trên máy."}
+        }
+    }
+    if ui.phase!="idle" {hidden.push("setup");hidden.push("folder");hidden.push("history")}
+    if ui.project.is_empty() {hidden.push("clear")}
+    if !ui.canSpeak || ui.reading {hidden.push("speak")}
+    if !ui.reading {hidden.push("silence")}
+    if !ui.canSpeak && !ui.reading {hidden.push("voiceControls")}
+    if !ui.ready {hidden.push("review")}
+    if !ui.ready || ui.reading {hidden.push("retry")}
+    let retry=if ui.retry {"Tổng hợp với "} else {"Tổng hợp lại với "}
+    let labels:Vec<Vec<str>> = [["status",ui.message.clone()],["privacy",move privacy],
+        ["project",if ui.project=="" {"Chọn thư mục"} else {ui.project.clone()}],
+        ["retry","$retry${label(ui.model)}"]]
+    Presentation{provider:ui.provider.clone(),model:ui.model.clone(),providers:move providers,models:move models,
+        labels:move labels,hidden:move hidden,terms:ui.terms.clone(),remote,recording:ui.phase=="recording"}
+}

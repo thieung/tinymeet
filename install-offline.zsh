@@ -8,7 +8,7 @@ mkdir -p "$base"
 work=$(mktemp -d "$TMPDIR/tinymeet-install.XXXXXXXX")
 trap 'rm -r -- "$work"' EXIT
 py="$base/venv/bin/python"
-[[ -x "$py" ]] || uv venv --python 3.12 "$base/venv"
+[[ -x "$py" ]] || uv venv --python /opt/homebrew/opt/python@3.12/bin/python3.12 "$base/venv"
 uv pip install --python "$py" --no-deps -r offline-requirements.txt
 sha=3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597
 if [[ ! -f "$base/qwen.gguf" ]]; then

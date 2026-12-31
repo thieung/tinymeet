@@ -13,16 +13,23 @@ The app is called **TinyMeet Blood** on macOS. Its interface and prompts are in 
 
 ## Setup
 
-Install Xcode with its command line tools, [Homebrew](https://brew.sh/) in the standard Apple Silicon location, and stable Rust using [rustup](https://rustup.rs/). Verify that `xcrun swiftc --version` and `rustup run stable cargo --version` work. Initial setup needs internet access.
+Install Xcode Command Line Tools and [Homebrew](https://brew.sh/) in its standard Apple Silicon location. ScreenCaptureKit requires macOS 15 for microphone capture. Check the target macOS version of Homebrew's Python library before distributing a build.
 
 ```sh
-brew install git node llvm@20 ffmpeg python@3.12
+brew install git node llvm@20 python@3.12
 git clone https://github.com/thieung/tinymeet.git
 cd tinymeet
+```
+
+The app links an arm64 TinyASR library. Place a trusted `libtinyasr.a` built with `c-api`, `vi.tzf` and `silero_vad.onnx` from [this revision](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) in `~/Library/Caches/TinyMeet/tinyasr-c2e03f2-arm64` or specify a different directory with `env TINYASR_DIR="/path/to/library" zsh build.zsh`. The build verifies both model hashes.
+
+**If you have no library yet**, this repo does not distribute a prebuilt TinyASR kit yet. A maintainer can install stable Rust through [rustup](https://rustup.rs/) and run `zsh prepare-tinyasr.zsh` once. This separate command prepares all three files in the default cache. Building and running TinyMeet with that kit requires no Rust toolchain.
+
+```sh
 zsh build.zsh
 ```
 
-The build checks the downloaded Blood 0.0.28 compiler, resolves the locked dependencies, runs tests, builds TinyASR from a pinned revision and signs the app locally. It installs at `~/Applications/TinyMeet Blood.app`. The CLI can now transcribe with `--local-only`.
+The build verifies the downloaded Blood 0.0.28 compiler, resolves locked packages, runs tests, signs the bundle ad hoc and installs it at `~/Applications/TinyMeet Blood.app`. The CLI can transcribe with `--local-only`. AVFoundation handles common media types. Install FFmpeg separately for additional containers.
 
 For local summaries and speech synthesis, install the remaining dependencies. Allow about 3.1 GiB for the models and Python environment, plus space for downloads and recordings.
 
@@ -46,11 +53,11 @@ Project vocabulary comes from README, glossary and contributing files, plus sele
 
 ## Terminal
 
-Run the launcher from the repository or install it in a directory on your PATH.
+Run the compiled CLI directly or add a symlink on your PATH. Check any existing launcher before replacing it.
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install -m 755 tinymeet-blood "$HOME/.local/bin/tinymeet-blood"
+ln -s "$HOME/Applications/TinyMeet Blood.app/Contents/Resources/tinymeet" "$HOME/.local/bin/tinymeet-blood"
 tinymeet-blood --help
 ```
 
@@ -149,14 +156,15 @@ Check `analysis` in JSON, even after a successful CLI exit. `complete` means ana
 
 - [main.blood](main.blood), [model.blood](model.blood), [host.blood](host.blood) and [vocab.blood](vocab.blood) implement orchestration, evidence checks, audio processing and vocabulary selection.
 - [desktop.blood](desktop.blood) and [pages.blood](pages.blood) render the desktop and review views with blood-web.
-- [mac/](mac/) contains the WebKit and ScreenCaptureKit integration, audio playback and TinyASR C bridge. [assets/offline.py](assets/offline.py) runs Qwen and VieNeu through the network-restricted [launcher](assets/offline.zsh).
+- [native/desktop](native/desktop/) and [native/capture](native/capture/) call AppKit, WebKit, AVFoundation and ScreenCaptureKit from Blood. The web views use JavaScript for DOM events and browser audio playback.
+- [native/media](native/media/) and [native/asr](native/asr/) decode audio and call the TinyASR ABI. [local.blood](local.blood) runs Qwen through llama.cpp. [subscriptions.blood](subscriptions.blood) runs an explicitly selected subscription CLI. [speech.blood](speech.blood) prepares narration. [native/voice](native/voice/) calls VieNeu through CPython 3.12 and its dedicated environment. Network access is denied for both local inference processes.
 
-Run `python3 -B -m unittest discover -s tests` for the Python tests. The build also runs Blood tests, checks JavaScript syntax and verifies the app signature. Set `BLOOD_BIN` or `BLOOD_CC` to override compiler paths. To smoke-test, use synthetic audio with two assignments and verify the audio cues, owners, deadlines, stop and replay controls. Avoid real meeting data in issues.
+The build runs Blood tests, CLI fixtures and WebKit checks including muted timestamp playback and simulated dual-track recording. These checks use no live inputs or subscriptions. Set `BLOOD_BIN` or `BLOOD_CC` to override compiler paths. Test live permissions separately on the target Mac. Avoid real meeting data in issues.
 
 ### Troubleshooting and updates
 
 - **Capture denied after rebuilding.** Quit the app and recheck both permissions for the newly signed build. macOS may require granting them again.
-- **No transcript.** Check FFmpeg, the first audio stream and whether the file contains intelligible speech. Try WAV or M4A.
+- **No transcript.** Check the first audio stream and whether the file contains intelligible speech. Try WAV or M4A.
 - **No summary or narration.** Verify `/opt/homebrew/bin/llama-completion`, rerun the model installer and retry analysis. Check the app menu and audio output device.
 - **Build target already exists.** Build to a new path with `zsh build.zsh "$HOME/Downloads/TinyMeet Blood.app"`. Quit the old version before replacing the bundle under `~/Applications`, where the launcher expects it.
 - **Uninstall.** Move the app, CLI launcher and model folder to Trash. Keep your meeting folders if you still need them.

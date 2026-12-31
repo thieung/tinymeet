@@ -1,0 +1,188 @@
+namespace tinymeet
+
+@derive(std.Json)
+priv struct Digest { summary:str, ids:Vec<u64> }
+priv struct LocalEngine { res:str, dir:str, home:str }
+
+priv fn infer_local(engine:LocalEngine,lines:Vec<str>,mode:str)->Option<str> needs {std.sys.Process,std.sys.Fs} {
+    let res=engine.res.clone()
+    let path="${engine.dir}/request"
+    let scan=mode=="highlights"
+    let verify=mode=="verify"
+    let extra=if mode=="long" {"Các câu gốc sắp xếp từ mới nhất đến cũ nhất, id cao là cuối buổi. Đọc các câu id cao trước và liệt kê theo thứ tự đó. Không bỏ sót lời hứa và việc có điều kiện ở cuối buổi. Không lập lại một ý thành nhiều việc."} else {""}
+    let instructions=load("$res/$mode.txt")
+    if instructions.is_empty() {return .None}
+    let text=std.text.join(lines,"\n").replace("<|","‹|").replace("|>","|›")
+    let prompt="<|im_start|>system\n$instructions\n$extra<|im_end|>\n<|im_start|>user\n$text<|im_end|>\n<|im_start|>assistant\n"
+    std.sys.Fs.write_atomic(path,prompt) catch {std.sys.IoError {}=>return .None}
+    let schema=if scan || verify {"highlights"} else if mode=="long" {"compact"} else {"schema"}
+    let limit=if scan {"448"} else if verify {"1024"} else {"4096"}
+    let model="${engine.home}/Library/Application Support/TinyMeet Blood/qwen.gguf"
+    let args:Vec<str> = ["-p","(version 1)(allow default)(deny network*)","/opt/homebrew/bin/llama-completion","-m",move model,
+        "--offline","--no-display-prompt","--no-conversation","--no-warmup","--no-escape","--log-colors","off","--simple-io",
+        "-c","32768","-n",move limit,"--temp","0","--seed","37","-jf","$res/$schema.json","-f",move path]
+    let env:Vec<str> = ["HOME=${engine.home}","TMPDIR=${engine.dir}","PATH=/opt/homebrew/bin:/usr/bin:/bin","HF_HUB_OFFLINE=1"]
+    let .Some(response)=cli_call("/usr/bin/sandbox-exec",engine.dir,env,args,"",540) else {return .None}
+    let raw=response.stdout.clone()
+    let first=raw.find("{") catch {std.NotFound {}=>return .None}
+    let last=std.text.rfind(raw,"}") catch {std.NotFound {}=>return .None}
+    if first>=last {return .None}
+    let result=raw[first..last+1].clone()
+    if string_field(parse_cli(result),"summary").trim().is_empty() {return .None}
+    .Some(move result)
+}
+
+priv fn batches(lines:Vec<str>)->Vec<Vec<str>> {
+    let groups:Vec<Vec<str>> = []
+    let group:Vec<str> = []
+    let size:u64=0
+    for line in lines {
+        let count=std.text.char_count(line)
+        if !group.is_empty() && size+count>15500 {
+            groups.push(move group)
+            group=[]
+            size=0
+        }
+        group.push(line.clone())
+        size+=count+1
+    }
+    if !group.is_empty() {groups.push(move group)}
+    move groups
+}
+
+priv fn priority_cues(text:str)->u64 {
+    let s=" ${std.text.lower(text)}"
+    let score:u64=0
+    for cue in ["anh em","mọi người"," sẽ ","nhờ ","phân công","giao cho"," cứ ","tiếp tục","chốt","nhớ ","chịu trách nhiệm","dự kiến","trước khi","đầu giờ","ngày mai","hôm nay","hẹn ","phụ trách"] {
+        if s.contains(cue) {score+=1}
+    }
+    score
+}
+
+@derive(Copy)
+priv struct Ranked { index:u64, score:u64 }
+priv fn brief_lines(lines:Vec<str>,parts:Vec<Segment>,mut selected:Set<u64>)->Option<Vec<str>> {
+    let ranked:Vec<Ranked> = []
+    let size:u64=0
+    for i in 0..lines.len() {
+        if i+30>=lines.len() {let _=selected.insert(i+1)}
+        if selected.contains(i+1) {size+=std.text.char_count(lines[i])}
+        else {
+            let score=priority_cues(parts[i].text)
+            if score>0 {ranked.push(Ranked{index:i,score})}
+        }
+    }
+    if size>45000 {return .None}
+    ranked.sort_by {a,b=>
+        if a.score>b.score || (a.score==b.score && a.index>b.index) {.Less}
+        else if a.index==b.index {.Equal} else {.Greater}
+    }
+    for candidate in ranked {
+        let count=std.text.char_count(lines[candidate.index])
+        if size+count<=14500 {let _=selected.insert(candidate.index+1);size+=count}
+    }
+    let brief:Vec<str> = []
+    for i in 0..lines.len() {
+        let n=lines.len()-i
+        if selected.contains(n) {brief.push(lines[n-1].clone())}
+    }
+    .Some(move brief)
+}
+
+priv fn flag_uncertain(mut item:Proposal,reason:str) {
+    item.kind="open"
+    item.owner=.None
+    item.due=.None
+    item.text="$reason · ${item.text}"
+}
+
+priv fn check_delegation(mut item:Proposal,parts:Vec<Segment>) {
+    if item.kind!="action" {return}
+    let .Some(name)=item.owner else {return}
+    let person=canonical(name).trim()
+    for id in item.evidence {
+        let line=canonical(parts[id-1].text.replace("—"," ").replace("–"," ").replace("/"," "))
+        for verb in ["giao cho","giao lại","phân công cho","chuyển cho","nhờ bạn"] {
+            if line.contains(" $person $verb ") {
+                flag_uncertain(mut item,"Cần kiểm tra người nhận việc")
+                return
+            }
+        }
+    }
+}
+
+priv fn valid_proposals(proposals:Vec<Proposal>,count:u64)->Vec<Proposal> {
+    let valid:Vec<Proposal> = []
+    for item in proposals {
+        if item.text.trim().is_empty() {continue}
+        let ids:Vec<u64> = []
+        for n in item.evidence {
+            if n==0 || n>count {ids.clear();break}
+            if !ids.contains(n) {ids.push(n)}
+        }
+        if ids.is_empty() {continue}
+        let copy=item.clone()
+        copy.evidence=move ids
+        valid.push(move copy)
+    }
+    move valid
+}
+
+priv fn apply_verdict(mut items:Vec<Proposal>,indices:Vec<u64>,confirmed:Vec<u64>) {
+    for n in 0..indices.len() {
+        if !confirmed.contains(n+1) {flag_uncertain(mut items[indices[n]],"Cần xác nhận")}
+    }
+}
+priv fn verify_local(engine:LocalEngine,mut items:Vec<Proposal>,parts:Vec<Segment>)->bool needs {std.sys.Process,std.sys.Fs} {
+    let ids:Vec<u64> = []
+    let claims:Vec<str> = []
+    for i in 0..items.len() {
+        if items[i].kind=="action" {
+            ids.push(i)
+            let item=items[i]
+            let quotes:Vec<str> = []
+            for id in item.evidence {quotes.push(parts[id-1].text.clone())}
+            claims.push("[${ids.len()},${std.json.encode(item.text)},${std.json.encode(item.owner)},${std.json.encode(item.due)},${std.json.encode(quotes)}]")
+        }
+        if ids.len()==4 || (!ids.is_empty() && i+1==items.len()) {
+            let .Some(raw)=infer_local(engine,claims,"verify") else {return false}
+            let verdict:Digest=std.json.decode(raw) catch {std.json.Bad {}=>return false}
+            apply_verdict(mut items,ids,verdict.ids)
+            claims.clear()
+            ids.clear()
+        }
+    }
+    true
+}
+
+priv fn local_analysis(res:str,dir:str,parts:Vec<Segment>,request:str)->Option<Reply> needs {std.sys.Fs,std.sys.Env,std.sys.Process} {
+    let .Some(home)=std.sys.Env.var("HOME") else {return .None}
+    let engine=LocalEngine{res:res.clone(),dir:dir.clone(),home:move home}
+    let lines=request.split("\n")
+    if lines.len()!=parts.len() {return .None}
+    let size:u64=0
+    for line in lines {size+=std.text.char_count(line)}
+    let long=size>12500
+    let raw=if long {
+        let selected=Set.new<u64>()
+        let offset:u64=0
+        for group in batches(lines) {
+            let .Some(scan)=infer_local(engine,group,"highlights") else {return .None}
+            let result:Digest=std.json.decode(scan) catch {std.json.Bad {}=>return .None}
+            for n in result.ids {
+                if n>offset && n<=offset+group.len() {
+                    for k in n-1..n+2 {let _=selected.insert(k)}
+                }
+            }
+            offset+=group.len()
+        }
+        let .Some(brief)=brief_lines(lines,parts,mut selected) else {return .None}
+        infer_local(engine,brief,"long")
+    } else {infer_local(engine,lines,"local")}
+    let .Some(text)=raw else {return .None}
+    let reply:Reply=std.json.decode(text) catch {std.json.Bad {}=>return .None}
+    reply.items=valid_proposals(reply.items,parts.len())
+    if long && !verify_local(engine,mut reply.items,parts) {return .None}
+    for i in 0..reply.items.len() {check_delegation(mut reply.items[i],parts)}
+    .Some(move reply)
+}

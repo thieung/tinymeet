@@ -1,0 +1,299 @@
+namespace desktop
+
+priv fn close_review(mut s:State) needs {Mac} {
+    if s.review is .Some(w) {
+        if !s.ui.reading {stop_audio(mut s)}
+        Mac.close(w.win)
+        Mac.release(w.win)
+        s.review=.None
+        s.paths.clear()
+    }
+}
+priv fn describe(mut s:State,dir:str,review:bool)->bool needs {Mac,std.sys.Process,std.sys.Fs} {
+    let report:Report=std.json.decode(core(s.res,["describe",dir.clone()])) catch {std.json.Bad {}=>return false}
+    if review {
+        if report.paths.is_empty() {return false}
+        for path in report.paths {
+            if !path.starts_with("/") {return false}
+            let valid=false
+            for ext in ["wav","m4a","aif","aiff","mov","mp3","mp4","caf","flac","aac","opus","webm","mkv"] {
+                if std.text.lower(path).ends_with(".$ext") {valid=true}
+            }
+            if !valid {return false}
+        }
+        let html=core(s.res,["review",dir.clone()])
+        if html.is_empty() {return false}
+        stop_speech(mut s)
+        close_review(mut s)
+        let w=make_window(s.delegate,true)
+        load_page(w,html)
+        if !s.testing {Mac.show(w.win,0)}
+        s.review=.Some(move w)
+        s.paths=report.paths.clone()
+    }
+    s.current=dir.clone()
+    s.ui.retry=report.retry
+    s.lines=report.lines.clone()
+    s.ui.message=if review {std.path.file_name(dir) catch {std.NotFound {}=>"TinyMeet"}} else {report.message.clone()}
+    true
+}
+priv fn work(mut s:State,operation:str,path:str) needs {Mac,std.sys.Fs} {
+    stop_speech(mut s)
+    close_review(mut s)
+    let args:Vec<str> = [s.res.clone(),operation.clone(),path.clone(),"--provider",s.ui.provider.clone(),"--model",s.ui.model.clone()]
+    if operation!="analyze" {
+        s.current=""
+        s.ui.retry=false
+        s.lines.clear()
+        args.push("--terms")
+        args.push(s.ui.terms.clone())
+        if s.project=="" {args.push("--no-project")}
+        else {args.push("--project");args.push(s.project.clone())}
+    }
+    s.job=launch("${s.res}/tinymeet",args,"${s.dir}/result")
+    if s.job.is_none() {s.ui.phase="idle";s.ui.message="Không khởi động được TinyMeet.";return}
+    s.ui.phase="working"
+    s.ui.message=if operation=="analyze" {"Đang tổng hợp lại với ${s.ui.model}…"} else {"Đang chép lời và tổng hợp với ${s.ui.model}…"}
+}
+priv fn tick_job(mut s:State) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let .Some(p)=s.job else {return}
+    let capture=s.ui.phase!="working"
+    if Mac.running(p) {
+        if capture && std.sys.Clock.now()-s.last>=200000000 {
+            s.last=std.sys.Clock.now()
+            let values:Vec<f64> = std.json.decode(read("${s.dir}/levels")) catch {std.json.Bad {}=>return}
+            if values.len()!=2 {return}
+            if s.ui.phase=="starting" {
+                s.ui.phase="recording"
+                s.ui.message=""
+                s.started=s.last
+                refresh(mut s)
+            }
+            let sec=(s.last-s.started)/1000000000
+            let min=sec/60
+            let rem=sec%60
+            let clock=if min<10 {"0$min"} else {"$min"}
+            clock.push(if rem<10 {":0$rem"} else {":$rem"})
+            Mac.js(s.main.web,ns("meter(${values[0]},${values[1]},'$clock')"),0)
+        }
+        return
+    }
+    let ok=Mac.exitCode(p)==0
+    Mac.release(p)
+    s.job=.None
+    s.ui.phase="idle"
+    if capture {
+        let path=s.capture.clone()
+        if ok {work(mut s,"recover",path)}
+        else {s.ui.message="Không thu được. Kiểm tra quyền Microphone và Screen & System Audio Recording."}
+    } else {
+        let path=std.path.parent(read("${s.dir}/result").trim()) catch {std.NotFound {}=>""}
+        if !ok || path=="" || !describe(mut s,path,false) {
+            s.ui.message="Không xử lý được. Kiểm tra file đầu vào và quyền đọc thư mục."
+        } else if s.autoRead {speak(mut s)}
+    }
+    refresh(mut s)
+}
+priv fn begin(mut s:State) needs {Mac,std.sys.Fs,std.sys.Clock,std.sys.Process} {
+    stop_speech(mut s)
+    close_review(mut s)
+    let cmd=std.sys.command("/bin/date")
+    cmd.args=["+%Y-%m-%d_%H%M%S"]
+    let day=std.sys.Process.run(cmd) catch {std.sys.IoError {}=>return, std.sys.Nonzero {}=>return}
+    s.capture="${s.root}/${day.stdout.trim()}-${std.sys.Clock.now()}"
+    std.sys.Fs.make_dir_all(s.root) catch {std.sys.IoError {}=>{s.ui.message="Không ghi được vào Documents.";return}}
+    std.sys.Fs.create_dir_mode(s.capture,448) catch {std.sys.IoError {}=>return}
+    for name in ["levels","stop"] {std.sys.Fs.remove("${s.dir}/$name") catch {std.sys.IoError {}=>()}}
+    s.job=launch("${s.res}/tm-capture",[s.capture.clone(),s.dir.clone()],"")
+    if s.job.is_none() {s.ui.message="Không mở được bộ thu âm.";return}
+    s.current=""
+    s.lines.clear()
+    s.ui.retry=false
+    s.ui.phase="starting"
+    s.ui.message="Đang kết nối mic và hệ thống…"
+}
+priv fn action(mut s:State,body:Obj) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    let name=get(body,"action")
+    if name=="ready" {return}
+    if name=="stop" && s.ui.phase=="recording" {
+        std.sys.Fs.write_atomic("${s.dir}/stop","1") catch {std.sys.IoError {}=>{s.ui.message="Không ghi được yêu cầu dừng.";return}}
+        s.ui.phase="stopping"
+        s.ui.message="Đang lưu…"
+        return
+    }
+    if s.ui.phase!="idle" {return}
+    s.ui.terms=get(body,"terms")
+    if !choose(mut s,get(body,"provider"),get(body,"model")) {s.ui.message="Hãy chọn lại model.";return}
+    if name=="record" {begin(mut s)}
+    if name=="clear" || name=="project" {
+        let path=if name=="clear" {""} else {panel(s.root,name)}
+        if name=="clear" || !path.is_empty() {
+            Mac.set(s.prefs,ns(path),ns("project"))
+            s.project=move path
+        }
+    }
+    if name=="folder" {
+        std.sys.Fs.make_dir_all(s.root) catch {std.sys.IoError {}=>return}
+        let cmd=std.sys.command("/usr/bin/open")
+        cmd.args=[if s.current=="" {s.root.clone()} else {s.current.clone()}]
+        let _=std.sys.Process.run(cmd) catch {std.sys.IoError {}=>return, std.sys.Nonzero {}=>return}
+    }
+    if name=="choose" {
+        let path=panel(s.root,name)
+        if path!="" {work(mut s,"import",path)}
+    }
+    if name=="review" || name=="history" {
+        let path=if name=="review" {s.current.clone()} else {panel(s.root,name)}
+        if path!="" && !describe(mut s,path,true) {s.ui.message="Không mở được biên bản hoặc nguồn âm thanh."}
+    }
+    if name=="retry" && s.current!="" {let path=s.current.clone();work(mut s,"analyze",path)}
+    if name=="speak" {speak(mut s)}
+    if name=="silence" {stop_speech(mut s)}
+}
+priv fn number(body:Obj,key:str)->Option<u64> needs {Mac} {
+    let .Some(obj)=Mac.get(body,ns(key)) else {return .None}
+    if !Mac.kind(obj,Mac.numbers()) {return .None}
+    .Some(std.num.parse_u64(text(Mac.numeric(obj))) catch {_=>return .None})
+}
+priv fn handle(mut s:State,msg:Obj) needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock} {
+    if Mac.kind(msg,Mac.strings()) {
+        let label=text(msg)
+        if label=="quit" && s.ui.phase=="idle" {s.quit=true}
+        if label=="voice" {
+            s.autoRead=!s.autoRead
+            Mac.setBool(s.prefs,s.autoRead,ns("trucLy"))
+            if !s.autoRead {stop_speech(mut s)}
+        }
+        if label=="pause" && !s.ui.reading {
+            if s.audio is .Some(a) {
+                if Mac.playing(a) {Mac.pause(a);s.paused=true;status(s,"Tạm dừng")}
+                else {s.paused=!Mac.play(a);status(s,"Đang phát")}
+            }
+        }
+        return
+    }
+    let .Some(source)=Mac.source(msg) else {return}
+    let .Some(url)=Mac.url(source) else {return}
+    if !text(Mac.absolute(url)).starts_with("about:blank") {return}
+    let body=Mac.body(msg)
+    if !Mac.kind(body,Mac.dicts()) {return}
+    if source.raw==s.main.web.raw {action(mut s,body);return}
+    let .Some(w)=s.review else {return}
+    if source.raw!=w.web.raw {return}
+    if get(body,"action")=="pause" {handle(mut s,ns("pause"));return}
+    let .Some(i)=number(body,"index") else {return}
+    let .Some(ms)=number(body,"ms") else {return}
+    if i>=s.paths.len() {return}
+    stop_speech(mut s)
+    let path=s.paths[i].clone()
+    let time=ms.to_f64()/1000.0
+    if play(mut s,path,time) {status(s,"Đang phát · $time giây")}
+    else {status(s,"Không mở được audio gốc. Kiểm tra vị trí và định dạng file.")}
+}
+
+priv fn run(res:str,smoke:bool,fixture:str="")->u8 needs {Mac,std.sys.Fs,std.sys.Process,std.sys.Clock,std.sys.Env,std.sys.Stdio} {
+    let .Some(home)=std.sys.Env.var("HOME") else {return 2u8}
+    let dir="${std.sys.temp_dir()}/tinymeet-${std.sys.Clock.now()}"
+    std.sys.Fs.create_dir_mode(dir,448) catch {std.sys.IoError {}=>return 2u8}
+    defer {std.sys.Fs.remove_tree(dir) catch {std.sys.IoError {}=>()}}
+    let catalog:Vec<Provider> = std.json.decode(read("$res/providers.json")) catch {std.json.Bad {}=>return 3u8}
+    let html=core(res,["home"])
+    if html.is_empty() {return 4u8}
+    let app=Mac.shared(Mac.apps())
+    let _=Mac.policy(app,if smoke {1} else {0})
+    let d=delegate()
+    defer Mac.release(d)
+    Mac.delegate(app,d)
+    let item=menu(app,d)
+    Mac.launch(app)
+    let win=make_window(d,false)
+    defer Mac.release(win.win)
+    let prefs=Mac.prefs(Mac.defaults())
+    let s=State{res:res.clone(),home:home.clone(),root:"$home/Documents/TinyMeet",dir:dir.clone(),prefs,delegate:d,main:win.clone(),voiceItem:item,ui:View{catalog:move catalog}}
+    s.project=get(prefs,"project")
+    if Mac.get(prefs,ns("trucLy")) is .Some(v) {s.autoRead=Mac.boolean(v)}
+    if !smoke && !choose(mut s,"qwen","") {return 5u8}
+    load_page(s.main,html)
+    s.testing=smoke
+    if !smoke {Mac.show(s.main.win,0);Mac.activate(app,true)}
+    let q=queue(d)
+    let mode=ns("kCFRunLoopDefaultMode")
+    let start=std.sys.Clock.now()
+    let seen=false
+    let reviewing=false
+    while !s.quit {
+        let pool=Mac.pool()
+        defer Mac.drain(pool)
+        if Mac.poll(app,0xffffffffffffffff,Mac.after(Mac.dates(),0.04),mode,true) is .Some(e) {Mac.send(app,e)}
+        Mac.update(app)
+        if !smoke && !Mac.visible(s.main.win) && !Mac.mini(s.main.win) && s.ui.phase=="idle" {break}
+        if s.review is .Some(w) {
+            if !smoke && !Mac.visible(w.win) && !Mac.mini(w.win) {close_review(mut s)}
+        }
+        if reviewing {
+            if s.review is .Some(w) {
+                Mac.js(w.web,ns("document.querySelector('.cue[data-ms]:not([data-ms=\"0\"])')?.click()"),0)
+            }
+        }
+        while Mac.first(q) is .Some(msg) {
+            let event=Mac.auto(Mac.retain(msg))
+            Mac.remove(q,0)
+            if smoke {
+                if !Mac.kind(event,Mac.strings()) {
+                    let body=Mac.body(event)
+                    let name=get(body,"action")
+                    if reviewing {
+                        let .Some(ms)=number(body,"ms") else {return 8u8}
+                        handle(mut s,event)
+                        let .Some(a)=s.audio else {return 9u8}
+                        let delta=(Mac.position(a)-ms.to_f64()/1000.0).abs()
+                        let ok=Mac.playing(a) && ms>0 && delta<0.25
+                        handle(mut s,ns("pause"))
+                        if !s.paused || Mac.playing(a) {return 10u8}
+                        handle(mut s,ns("pause"))
+                        if s.paused || !Mac.playing(a) {return 11u8}
+                        close_review(mut s)
+                        std.sys.Stdio.eprintln("seek $ms ms, delta $delta s, pause/resume OK")
+                        if ok {return 0u8}
+                        return 12u8
+                    }
+                    if name=="ready" {seen=true}
+                    else if name=="smoke" && seen && get(body,"provider")=="qwen" {
+                        if fixture.is_empty() {return 0u8}
+                        if !describe(mut s,fixture,true) {return 13u8}
+                        reviewing=true
+                        continue
+                    }
+                    else {return 6u8}
+                }
+            }
+            handle(mut s,event)
+            refresh(mut s)
+            if smoke {Mac.js(s.main.web,ns("send('smoke')"),0)}
+        }
+        tick_job(mut s)
+        tick_audio(mut s)
+        if smoke && std.sys.Clock.now()-start>8000000000 {return 7u8}
+    }
+    stop_speech(mut s)
+    close_review(mut s)
+    0u8
+}
+pub fn main()->u8 {
+    provide {std.sys.Host,Mac} {
+        let _=Mac.mask(63)
+        let p=Mac.pool()
+        defer Mac.drain(p)
+        let args=std.os.args()
+        if args.len()==2 && args[0]=="--presentation" {
+            let ui:View=std.json.decode(args[1]) catch {std.json.Bad {}=>return 1u8}
+            std.sys.Stdio.write_out(std.json.encode(present(ui))) catch {std.sys.IoError {}=>return 1u8}
+            return 0u8
+        }
+        if args.len()==3 && args[0]=="--smoke-review" {return run(args[1],true,args[2])}
+        if args.len()==2 && args[0]=="--smoke" {return run(args[1],true)}
+        let exe=std.sys.Process.self_path() catch {std.sys.IoError {}=>return 1u8}
+        let parent=std.path.parent(exe) catch {std.NotFound {}=>return 1u8}
+        run("$parent/../Resources",false)
+    }
+}
