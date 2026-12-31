@@ -37,7 +37,7 @@ The installer uses `~/Library/Application Support/TinyMeet Blood`, verifies the 
 ## Workflow
 
 1. Try **Nhập file** (Import) with a short Vietnamese recording. TinyMeet uses the first audio stream. Keep the original file for playback.
-2. Select a project folder and optionally enter comma-separated names. Leave **Dùng Codex tổng hợp đầu việc** unchecked for local processing.
+2. Select a project folder and optionally enter comma-separated names. Choose **Trên máy** under **Tổng hợp bằng** for local processing. The app starts locally each time and remembers the last model for each provider.
 3. To record live, obtain consent, click **Bắt đầu thu**, then grant **Microphone** and **Screen & System Audio Recording** in **System Settings → Privacy & Security**. Check both meters and use headphones to reduce echo.
 4. Choose **Dừng và tạo biên bản** to stop and generate notes. Use **Dừng đọc** to stop narration or **Nghe tóm tắt và đầu việc** to hear it again. The app menu controls automatic narration.
 5. Choose **Nghe lại** to review the current meeting or **Mở biên bản** to open a folder containing `meeting.json`. Click a timestamp or expand **Đối chiếu lời gốc** to inspect the evidence. Playback accounts for track offsets and starts about 350 ms early.
@@ -81,11 +81,29 @@ If capture was interrupted, keep the WAV tracks and `capture.json` together and 
 | --- | --- | --- |
 | Default | TinyASR → Qwen3 4B → optional VieNeu speech in the app | Local |
 | `--local-only` | TinyASR transcription only | Local |
-| `--codex` | TinyASR → Codex CLI → optional local speech | Sends numbered transcript segments and source labels to Codex |
+| `--provider codex` | Codex CLI with a ChatGPT login | Sends numbered transcript segments and source labels to OpenAI |
+| `--provider claude` | Claude Code with a Claude subscription | Same payload sent to Anthropic |
+| `--provider gemini` | Antigravity CLI with a Google account | Same payload sent to Google |
 
-For Codex, run `codex login` and check `codex login status` first. See [Codex authentication](https://learn.chatgpt.com/docs/auth) and [non-interactive mode](https://developers.openai.com/codex/noninteractive/). Plan limits and charges depend on your login and account settings. The app remembers the Codex checkbox. Local failures never trigger a cloud retry. The two CLI flags above are mutually exclusive.
+Install the chosen CLI in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`. Sign in with [Codex](https://learn.chatgpt.com/docs/auth) using `codex login`, [Claude Code](https://code.claude.com/docs/en/authentication) using `claude auth login`, or [Antigravity](https://antigravity.google/docs/cli/reference/) using `agy login`. Check the account with `codex login status`, `claude auth status` or `agy usage`.
 
-TinyMeet does not attach recordings or project documents to the Codex request. Spoken information is part of the transcript. System audio can include other applications. The recorder does not save screen video. Check macOS Documents syncing if you require device-only storage.
+In the app, choose a provider and model before importing or recording. To reuse a saved transcript, open the meeting, return to the main window, change models and select **Tổng hợp lại với…**. The provider stays selected until changed or the app closes. Each analysis creates a separate result.
+
+The following fish examples send the same saved transcript to different providers. Only run the line for the service you intend to use.
+
+```fish
+tinymeet-blood models
+set minutes (tinymeet-blood latest)
+tinymeet-blood analyze "$minutes" --provider claude --model sonnet
+tinymeet-blood analyze "$minutes" --provider gemini --model gemini-4-neon-high
+tinymeet-blood analyze "$minutes" --provider codex --model gpt-6.3-astra
+```
+
+The model list is a supported catalog. Your plan and CLI version determine availability. The first entry is the default for each provider. `--codex` remains an alias for `--provider codex`. Neither provider nor model flags can be combined with `--local-only`.
+
+TinyMeet checks CLI account status, passes an allowlist of environment variables without API keys and disables Google AI credit overages for this session. Requests count against subscription limits. Check any organization or account overage settings separately. No automatic fallback occurs. Provider CLIs may retain their own history.
+
+TinyMeet does not attach recordings or project documents to the CLI request. Spoken information is part of the transcript. System audio can include other applications. The recorder does not save screen video. Check macOS Documents syncing if you require device-only storage.
 
 Each session lives under `~/Documents/TinyMeet/` by default.
 
@@ -97,7 +115,7 @@ Each session lives under `~/Documents/TinyMeet/` by default.
 | `mic.wav`, `system.wav`, `capture.json` | Live capture tracks and synchronization metadata |
 | `transcription.json` | Temporary recovery data during processing |
 
-Check `analysis` in JSON, even after a successful CLI exit. `complete` means analysis ran, `local` means transcript only, and `failed` means analysis failed. The `engine` field distinguishes Qwen from Codex. Evidence IDs in `items[].evidence` refer to one-based segment positions. An empty array may simply mean the model missed something. Keep transcripts, JSON and HTML private unless you intend to share their contents.
+Check `analysis` in JSON, even after a successful CLI exit. `complete` means analysis ran, `local` means transcript only, and `failed` means analysis failed. Check `engine`, `requested_model`, `analysis_model` and `analysis_seconds`. The resolved name defaults to the requested one if the CLI does not report a unique version. Evidence IDs in `items[].evidence` refer to one-based segment positions. An empty array may simply mean the model missed something. Keep transcripts, JSON and HTML private unless you intend to share their contents.
 
 ## Development
 
@@ -105,7 +123,7 @@ Check `analysis` in JSON, even after a successful CLI exit. `complete` means ana
 - [desktop.blood](desktop.blood) and [pages.blood](pages.blood) render the desktop and review views with blood-web.
 - [mac/](mac/) contains the WebKit and ScreenCaptureKit integration, audio playback and TinyASR C bridge. [assets/offline.py](assets/offline.py) runs Qwen and VieNeu through the network-restricted [launcher](assets/offline.zsh).
 
-Run `python3 -B tests/test_offline.py` for the Python tests. The build also runs Blood tests, checks JavaScript syntax and verifies the app signature. Set `BLOOD_BIN` or `BLOOD_CC` to override compiler paths. To smoke-test, use synthetic audio with two assignments and verify the audio cues, owners, deadlines, stop and replay controls. Avoid real meeting data in issues.
+Run `python3 -B -m unittest discover -s tests` for the Python tests. The build also runs Blood tests, checks JavaScript syntax and verifies the app signature. Set `BLOOD_BIN` or `BLOOD_CC` to override compiler paths. To smoke-test, use synthetic audio with two assignments and verify the audio cues, owners, deadlines, stop and replay controls. Avoid real meeting data in issues.
 
 ### Troubleshooting and updates
 

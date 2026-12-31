@@ -23,6 +23,9 @@ priv struct Meeting {
     analysis: str = "local"
     summary: str = ""
     engine: str = ""
+    requested_model: str = ""
+    analysis_model: str = ""
+    analysis_seconds: f64 = 0.0
     asr_seconds: f64 = 0.0
     codex_seconds: f64 = 0.0
 }
@@ -31,7 +34,29 @@ priv struct Capture { mic: f64 = 0.0, system: f64 = 0.0, warning: str = "" }
 @derive(std.Json)
 priv struct Proposal { kind:str, text:str, owner:Option<str>, due:Option<str>, anchor:str, evidence:Vec<u64> }
 @derive(std.Json)
-priv struct Reply { items:Vec<Proposal>, summary:str = "" }
+priv struct Reply { items:Vec<Proposal>, summary:str = "", resolved_model:str = "" }
+@derive(std.Json)
+priv struct Provider { id:str, name:str, models:Vec<str> }
+priv struct Choice { id:str, name:str, model:str }
+priv fn select_model(providers:Vec<Provider>, id:str, model:str)->Option<Choice> {
+    for p in providers {
+        if p.id==id && !p.models.is_empty() {
+            for m in p.models {
+                if model=="" || model==m {
+                    return .Some(Choice{id:p.id.clone(),name:p.name.clone(),model:m.clone()})
+                }
+            }
+        }
+    }
+    .None
+}
+test "provider and model must match" {
+    let providers:Vec<Provider> = [Provider{id:"claude",name:"Claude Code",models:["opus","sonnet"]}]
+    assert select_model(providers,"claude","").is_some()
+    assert select_model(providers,"claude","sonnet").is_some()
+    assert select_model(providers,"gemini","opus").is_none()
+    assert select_model(providers,"claude","--help").is_none()
+}
 priv fn pad(n:u64)->str { if n<10 { "0$n" } else { "$n" } }
 priv fn stamp(sec:f64)->str {
     let n=std.num.max(0.0,sec).to_u64()

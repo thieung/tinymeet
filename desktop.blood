@@ -21,11 +21,17 @@ priv fn desktop(css:str,js:str)->str {
                     v.text("Tên và thuật ngữ bổ sung")
                     v.el("input") {v=>v.attr("id","terms");v.attr("placeholder","Ví dụ: Nam, Lan, AgentKit");v.attr("maxlength","900")}
                 }
-                v.el("label",class:"check") {v=>
-                    v.el("input") {v=>v.attr("type","checkbox");v.attr("id","codex")}
-                    v.text("Dùng Codex tổng hợp đầu việc")
+                v.div(class:"models") {v=>
+                    v.el("label") {v=>
+                        v.text("Tổng hợp bằng")
+                        v.el("select") {v=>v.attr("id","provider")}
+                    }
+                    v.el("label") {v=>
+                        v.text("Model")
+                        v.el("select") {v=>v.attr("id","model")}
+                    }
                 }
-                v.p(class:"hint") {v=>v.text("Mặc định, Qwen tóm tắt trên máy. Chỉ bật Codex nếu anh muốn gửi lời thoại cho Codex.")}
+                v.p(class:"hint") {v=>v.attr("id","privacy");v.attr("aria-live","polite")}
                 v.div(class:"actions") {v=>
                     button(mut v,"record","●  Bắt đầu thu","primary")
                     button(mut v,"choose","Nhập file")

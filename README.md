@@ -30,9 +30,11 @@ Trong giao diện thật, chọn mốc bên cạnh từng việc để nghe lạ
 | --- | --- | --- | --- |
 | Mặc định | TinyASR tiếng Việt | Qwen3 4B trên máy | Không cần gửi nội dung họp |
 | CLI với `--local-only` | TinyASR tiếng Việt | Bỏ qua | Không cần gửi nội dung họp |
-| Tùy chọn `--codex` | TinyASR tiếng Việt | Codex CLI | Lời thoại, số thứ tự và nhãn nguồn gửi cho Codex |
+| `--provider codex` | TinyASR tiếng Việt | Codex CLI | Lời thoại, số thứ tự và nhãn nguồn gửi cho OpenAI |
+| `--provider claude` | TinyASR tiếng Việt | Claude Code | Cùng dữ liệu gửi cho Anthropic |
+| `--provider gemini` | TinyASR tiếng Việt | Antigravity CLI | Cùng dữ liệu gửi cho Google |
 
-Ứng dụng Mac dùng VieNeu-TTS v3 Turbo, giọng Trúc Ly, để đọc kết quả đã tổng hợp. CLI chỉ ghi kết quả. Nếu mô hình trên máy gặp lỗi, TinyMeet giữ lại lời thoại và không tự chuyển sang Codex.
+Ứng dụng Mac dùng VieNeu-TTS v3 Turbo, giọng Trúc Ly, để đọc kết quả đã tổng hợp. CLI chỉ ghi kết quả. Nếu mô hình trên máy gặp lỗi, TinyMeet giữ lại lời thoại và không tự chuyển sang nhà cung cấp khác.
 
 ## Cài đặt
 
@@ -71,7 +73,7 @@ Bước này cần khoảng 3,1 GiB cho mô hình và môi trường Python riê
 ## Dùng ứng dụng
 
 1. **Thử với file có sẵn.** Chọn **Nhập file** và mở một đoạn hội thoại tiếng Việt, ví dụ WAV, M4A hoặc MP4. TinyMeet dùng luồng âm thanh đầu tiên. Giữ file gốc để nghe lại.
-2. **Thêm từ chuyên ngành nếu cần.** Chọn thư mục dự án và thêm tên riêng, phân cách bằng dấu phẩy. Để trống ô **Dùng Codex tổng hợp đầu việc** nếu muốn xử lý trên máy.
+2. **Thêm từ chuyên ngành nếu cần.** Chọn thư mục dự án và thêm tên riêng, phân cách bằng dấu phẩy. Ở mục **Tổng hợp bằng**, giữ **Trên máy** hoặc chọn nhà cung cấp và model. Xem thông báo dữ liệu ngay dưới ô chọn trước khi nhập file hoặc thu.
 3. **Thu trực tiếp.** Sau khi mọi người đồng ý, chọn **Bắt đầu thu**. Trong **System Settings → Privacy & Security**, cho phép **Microphone** và **Screen & System Audio Recording** đối với TinyMeet Blood. Kiểm tra cả hai thanh mức âm. Nên dùng tai nghe để tránh tiếng vọng.
 4. **Kết thúc.** Chọn **Dừng và tạo biên bản**. Khi tổng hợp xong, Trúc Ly đọc tóm tắt và từng đầu việc cùng người nhận, hạn nếu có. Chọn **Dừng đọc** hoặc **Nghe tóm tắt và đầu việc** để điều khiển. Để tắt tự đọc, bỏ chọn **Tự đọc tóm tắt và đầu việc bằng giọng Trúc Ly** trong menu TinyMeet Blood.
 5. **Rà lại.** Chọn **Nghe lại** hoặc **Mở biên bản** và chọn thư mục chứa `meeting.json`. Mốc nghe bù độ lệch giữa hai kênh và phát sớm khoảng 350 ms. Dùng **Phát / Tạm dừng** trên thanh tiêu đề. Bắt đầu thu mới hay nghe âm thanh gốc sẽ dừng giọng đọc.
@@ -122,15 +124,32 @@ tinymeet-blood review (tinymeet-blood latest) > "$HOME/Downloads/tinymeet-review
 
 `analyze` tạo bản mới. Nếu lần thu trước bị gián đoạn, giữ các file WAV và `capture.json` trong cùng thư mục. Thử khôi phục bằng `tinymeet-blood recover "/path/to/recording-folder"`. Kiểm tra cảnh báo nếu thiếu một kênh hoặc mốc đồng bộ.
 
-### Tùy chọn Codex CLI
+### Dùng thuê bao qua CLI
 
-Đăng nhập bằng `codex login` và kiểm tra bằng `codex login status`. Nếu muốn dùng quyền truy cập trong gói ChatGPT, chọn đăng nhập ChatGPT và kiểm tra hạn mức trước khi chạy. Xem [xác thực Codex](https://learn.chatgpt.com/docs/auth) và [chạy Codex từ CLI](https://developers.openai.com/codex/noninteractive/).
+TinyMeet luôn mở ở chế độ **Trên máy**. Khi chọn nhà cung cấp, ứng dụng nhớ model gần nhất của từng bên. Lựa chọn nhà cung cấp có hiệu lực cho đến khi bạn đổi hoặc thoát. Để thử model khác trên lời thoại đã lưu, mở biên bản, về cửa sổ chính, chọn model rồi bấm **Tổng hợp lại với…**. Bản mới được lưu riêng.
+
+Cài CLI chính thức vào `~/.local/bin`, `/opt/homebrew/bin` hoặc `/usr/local/bin`. Đăng nhập ở terminal trước khi dùng. Chỉ cần CLI của nhà cung cấp bạn chọn.
+
+| Nhà cung cấp | Đăng nhập và kiểm tra | Ví dụ model |
+| --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/auth) | `codex login` qua ChatGPT, `codex login status` | `gpt-6.3-astra` |
+| [Claude Code](https://code.claude.com/docs/en/authentication) | `claude auth login` qua Claude, `claude auth status` | `opus`, `sonnet`, `haiku` |
+| [Gemini qua Antigravity](https://antigravity.google/docs/cli/reference/) | `agy login` qua Google, `agy usage`, `agy models` | `gemini-4-neon-high`, `gemini-4-carbon-high` |
+
+Ví dụ với fish. Chỉ chạy lệnh tương ứng với dịch vụ bạn muốn nhận lời thoại. Cố định đường dẫn trước khi chạy để so sánh nhiều model trên cùng đầu vào.
 
 ```fish
-tinymeet-blood analyze (tinymeet-blood latest) --codex
+tinymeet-blood models
+set minutes (tinymeet-blood latest)
+tinymeet-blood analyze "$minutes" --provider claude --model opus
+tinymeet-blood analyze "$minutes" --provider gemini --model gemini-4-neon-high
+tinymeet-blood analyze "$minutes" --provider codex --model gpt-6.3-astra
 ```
 
-Lệnh trên gửi lời thoại của biên bản mới nhất cho Codex. Trong ứng dụng, ô Codex được lưu qua các lần mở. Bỏ chọn để quay lại Qwen. TinyMeet không tự mua thêm hạn mức. Phí và giới hạn phụ thuộc cách đăng nhập và cài đặt tài khoản. `--codex` không kết hợp với `--local-only`. Hiện chỉ có Qwen và Codex cho bước tổng hợp.
+- `models` liệt kê cấu hình TinyMeet hỗ trợ. Khả năng dùng từng model phụ thuộc gói, phiên bản CLI và hạn mức. Bỏ `--model` để dùng mục đầu tiên của nhà cung cấp. `--codex` là tên tắt của `--provider codex`. Không kết hợp `--provider` hoặc `--model` với `--local-only`.
+- `meeting.json` lưu `engine`, `requested_model`, `analysis_model` và `analysis_seconds`. Với bí danh như `opus`, TinyMeet ghi phiên bản khi CLI báo đúng một model. Nếu CLI không trả phiên bản, trường này dùng tên đã yêu cầu.
+- TinyMeet kiểm tra đăng nhập, chỉ truyền một số biến môi trường hệ thống và không truyền khóa API. Gemini dùng `agy` với tùy chọn dùng thêm AI credits bị tắt cho lượt chạy. Các dịch vụ vẫn tiêu hao hạn mức thuê bao. Kiểm tra cài đặt tính phí vượt hạn mức ở tài khoản hoặc tổ chức trước khi chạy.
+- Nếu CLI chưa đăng nhập đúng loại tài khoản hoặc không trả JSON hợp lệ, TinyMeet giữ lời thoại, ghi cảnh báo và không chuyển nhà cung cấp. Đọc `analysis` và `warnings` để biết kết quả. Mỗi CLI có chính sách riêng về lịch sử và lưu giữ dữ liệu.
 
 ## Dữ liệu và quyền riêng tư
 
@@ -148,7 +167,7 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 - Đọc `analysis` trong JSON khi tự động hóa. `complete` là đã tổng hợp, `local` là chỉ chép lời, `failed` là tổng hợp lỗi. Khi dùng Qwen thành công, `analysis` là `complete` và `engine` là `Qwen`. Không suy ra cuộc họp không có việc chỉ vì danh sách trống.
 - `items[].evidence` trỏ đến `segments` với số thứ tự bắt đầu từ 1. Kiểm tra cả `warnings`. Không nên chỉ dựa vào mã thoát của CLI.
 - ScreenCaptureKit lấy mic và âm thanh hệ thống, có thể bao gồm tiếng của ứng dụng khác. TinyMeet không lưu video màn hình. Tệp âm thanh nhập được tham chiếu ở vị trí gốc.
-- Tiến trình Qwen và VieNeu bị chặn truy cập mạng khi chạy. Nếu chọn Codex, TinyMeet không đính kèm bản ghi hay tài liệu dự án. Nội dung được nói trong cuộc họp vẫn có thể xuất hiện trong lời thoại gửi đi.
+- Tiến trình Qwen và VieNeu bị chặn truy cập mạng khi chạy. Nếu chọn một dịch vụ qua CLI, TinyMeet không đính kèm bản ghi hay tài liệu dự án. Nội dung được nói trong cuộc họp vẫn có thể xuất hiện trong lời thoại gửi đi.
 - Các file đầu ra có thể chứa dữ liệu riêng tư. Kiểm tra trước khi chia sẻ, kể cả HTML và JSON. Khi báo lỗi, hãy dùng ví dụ giả lập.
 
 ## Khắc phục sự cố
@@ -171,8 +190,9 @@ Mỗi cuộc họp thường có một thư mục trong `~/Documents/TinyMeet/`.
 | Giao diện blood-web và HTML | [desktop.blood](desktop.blood), [pages.blood](pages.blood), [assets](assets/) |
 | Cửa sổ Mac, thu âm, phát giọng | [Bridge.swift](mac/Bridge.swift), [Capture.swift](mac/Capture.swift), [Reader.swift](mac/Reader.swift) |
 | Nhận dạng và mô hình cục bộ | [recognize.c](mac/recognize.c), [audio.zsh](assets/audio.zsh), [offline.py](assets/offline.py) |
+| CLI thuê bao và model | [subscriptions.py](assets/subscriptions.py), [providers.json](assets/providers.json) |
 
-`zsh build.zsh` kiểm tra cú pháp JavaScript, chạy kiểm thử Python và Blood, dựng ứng dụng và kiểm tra chữ ký. Có thể đặt `BLOOD_BIN` và `BLOOD_CC` để chọn compiler. Để thử riêng phần xử lý biên bản, chạy `python3 -B tests/test_offline.py`.
+`zsh build.zsh` kiểm tra cú pháp JavaScript, chạy kiểm thử Python và Blood, dựng ứng dụng và kiểm tra chữ ký. Có thể đặt `BLOOD_BIN` và `BLOOD_CC` để chọn compiler. Để thử riêng phần xử lý biên bản, chạy `python3 -B -m unittest discover -s tests`.
 
 Để kiểm tra thủ công, nhập một file ngắn có hai người nhận hai việc và một hạn rõ ràng. Đối chiếu người, hạn, mốc và lời gốc. Thử dừng đọc rồi nghe lại. Kiểm tra riêng trường hợp không có đầu việc và trường hợp mất một nguồn thu.
 

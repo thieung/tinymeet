@@ -1,0 +1,6 @@
+[
+  {"id":"qwen","name":"Trên máy","models":["Qwen3-4B"]},
+  {"id":"codex","name":"Codex","models":["gpt-6.3-astra","gpt-6.2-astra","gpt-6.2-sol"]},
+  {"id":"claude","name":"Claude Code","models":["opus","sonnet","haiku"]},
+  {"id":"gemini","name":"Gemini","models":["gemini-4-neon-high","gemini-4-neon-medium","gemini-4-carbon-high","gemini-4-carbon-medium","gemini-helium-high","gemini-4-hydrogen-high"]}
+]

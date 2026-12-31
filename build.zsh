@@ -21,9 +21,10 @@ r="$app/Contents/Resources"
 mkdir -p "$r" "$app/Contents/MacOS"
 cp mac/Info.plist "$app/Contents/"
 cp assets/*.{css,js,json,py,txt,zsh} *-LICENSE "$r/"
-python3 -B tests/test_offline.py
+python3 -B -m unittest discover -s tests
 node --check assets/bridge.js
 node --check assets/media.js
+node tests/test_bridge.js
 "$blood_bin" pkg fetch
 "$blood_bin" check
 "$blood_bin" test --engine vm

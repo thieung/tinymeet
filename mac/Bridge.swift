@@ -74,9 +74,21 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   var phase = "idle", message = "", terms = ""
   var start = Date(), retry = false
   let defaults = UserDefaults.standard
-  var codex: Bool {
-    get { defaults.bool(forKey: "useCloudAnalysis") }
-    set { defaults.set(newValue, forKey: "useCloudAnalysis") }
+  // A new app session starts on-device. Remember only the model per provider.
+  private var provider = "qwen"
+  private var model = "Qwen3-4B"
+  private var catalog: [[String: Any]] = []
+  private func setChoice(_ id: String, _ requested: String? = nil) -> Bool {
+    guard let entry = catalog.first(where: { $0["id"] as? String == id }),
+      let models = entry["models"] as? [String], let first = models.first
+    else { return false }
+    if let requested, !models.contains(requested) { return false }
+    let key = "model." + id
+    let preferred = requested ?? defaults.string(forKey: key) ?? first
+    provider = id
+    model = models.contains(preferred) ? preferred : first
+    defaults.set(model, forKey: key)
+    return true
   }
   var project: String {
     get { defaults.string(forKey: "project") ?? "" }
@@ -102,7 +114,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
   func applicationDidFinishLaunching(_ notification: Notification) {
     web = view("native")
     win = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 562, height: 662),
+      contentRect: NSRect(x: 0, y: 0, width: 594, height: 726),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     win.minSize = NSSize(width: 456, height: 498)
@@ -113,7 +125,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     win.center()
     win.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
-    do { web.loadHTMLString(try invoke(["home"]), baseURL: nil) } catch {
+    do {
+      let defs = try Data(contentsOf: resources.appendingPathComponent("providers.json"))
+      catalog = try JSONSerialization.jsonObject(with: defs) as? [[String: Any]] ?? []
+      guard setChoice("qwen") else { throw Problem("Không có danh sách model.") }
+      web.loadHTMLString(try invoke(["home"]), baseURL: nil)
+    } catch {
       NSAlert(error: error).runModal()
     }
   }
@@ -122,7 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
       "canSpeak": current != nil && phase == "idle" && !retry, "reading": reader.active,
       "phase": phase,
       "message": reader.active ? "Trúc Ly đang đọc tóm tắt và đầu việc…\n" + message : message,
-      "terms": terms, "codex": codex,
+      "terms": terms, "catalog": catalog, "provider": provider, "model": model,
       "project": project.isEmpty ? "" : URL(fileURLWithPath: project).lastPathComponent,
       "ready": current != nil && phase == "idle", "retry": retry && phase == "idle",
     ]
@@ -174,7 +191,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
     guard phase == "idle" else { return }
     terms = d["terms"] as? String ?? ""
-    codex = d["codex"] as? Bool ?? codex
+    guard let selected = d["provider"] as? String,
+      setChoice(selected, d["model"] as? String)
+    else {
+      fail(Problem("Hãy chọn lại nhà cung cấp và model."))
+      return
+    }
     switch action {
     case "clear": project = ""
     case "project": if let url = panel(directory: true) { project = url.path }
@@ -201,15 +223,15 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     phase = "working"
     message =
       operation == "analyze"
-      ? (codex ? "Đang phân tích với Codex…" : "Qwen đang tổng hợp trên máy…")
-      : codex ? "Đang chép lời và phân tích với Codex…" : "Đang chép lời và tổng hợp trên máy…"
+      ? "Đang tổng hợp lại với \(model)…"
+      : "Đang chép lời và tổng hợp với \(model)…"
     update()
     let args =
       [operation, file.path]
       + (operation == "analyze"
         ? []
         : ["--terms", terms] + (project.isEmpty ? ["--no-project"] : ["--project", project]))
-      + (codex ? ["--codex"] : [])
+      + ["--provider", provider, "--model", model]
     Task {
       do {
         let path = try await Task.detached { try invoke(args) }.value
@@ -221,7 +243,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         retry = (data["analysis"] as? String) != "complete"
         current = dir
         let warnings = data["warnings"] as? [String] ?? []
-        let engine = codex ? "Codex" : "Qwen trên máy"
+        let engine = data["analysis_model"] as? String ?? model
         message = ([retry ? "Đã chép lời" : "\(engine) · \(count) đầu việc cần rà"] + warnings)
           .joined(
             separator: "\n")

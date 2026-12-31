@@ -48,6 +48,9 @@ priv fn review(data:Meeting,css:str,js:str)->str {
         v.main(class:"review") {v =>
             site_mark(mut v,project)
             v.h1 {v => v.text("Biên bản cuộc họp")}
+            if !data.analysis_model.is_empty() {
+                v.p(class:"hint") {v => v.text("${data.engine} · ${data.analysis_model}")}
+            }
             v.nav {v =>
                 if data.analysis=="complete" {
                     for kind in ["action","decision","open"] {
@@ -130,6 +133,7 @@ priv fn markdown(data:Meeting,title:str)->(str,str) {
     }
     let project=data.vocabulary.project ?? "Cá nhân"
     let md="# Biên bản nháp · $title\n\nTinyMeet · $project · ${data.vocabulary.terms.len()} thuật ngữ\n\n"
+    if !data.analysis_model.is_empty() {md.push("Tổng hợp · ${data.engine} · ${data.analysis_model}\n\n")}
     for w in data.warnings {md.push("> $w\n\n")}
     if data.analysis=="complete" {
         if !data.summary.is_empty() {md.push("## Tóm tắt\n\n${data.summary}\n\n")}

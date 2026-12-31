@@ -3,8 +3,8 @@ priv fn problem(msg:str)->u8 needs {std.sys.Stdio} {
     std.sys.Stdio.eprintln(msg)
     1u8
 }
-priv fn analyze(res:str,home:str,parts:Vec<Segment>,cloud:bool)->Option<(Vec<Item>,str)> needs {std.sys.Process,std.sys.Fs,std.sys.Env} {
-    let tool=if exists("$home/.local/bin/codex") {"$home/.local/bin/codex"} else {"codex"}
+priv fn analyze(res:str,parts:Vec<Segment>,choice:Choice,mut warnings:Vec<str>)->Option<(Vec<Item>,str,str)> needs {std.sys.Process,std.sys.Fs,std.sys.Env} {
+    let cloud=choice.id!="qwen"
     let .Some(temp)=output("/usr/bin/mktemp",["-d","${std.sys.temp_dir()}/tinymeet.XXXXXXXX"]) else {return .None}
     let root=temp.trim()
     if !root.contains("/tinymeet.") {return .None}
@@ -17,37 +17,47 @@ priv fn analyze(res:str,home:str,parts:Vec<Segment>,cloud:bool)->Option<(Vec<Ite
     std.sys.write_text("$root/request",request) catch {_ => {std.sys.Fs.remove_tree(root) catch {_=>()};return .None}}
     let status=if !cloud {
         output("/bin/zsh",["-f","$res/offline.zsh","analyze","$root/request"],root,1800)
-    } else {output("/bin/zsh",["-f","-c","exec \"$1\" exec --ephemeral --ignore-user-config --skip-git-repo-check --sandbox read-only --no-subagents --no-read-memories --web-search disabled --effort medium --output-schema \"$2\" -o answer --disable shell_tool --disable unified_exec --disable apps --disable plugins --disable hooks - < request","tinymeet",tool.clone(),"$res/schema.json"],root,420)}
-    let reply=if cloud {load("$root/answer")} else {status.clone() ?? ""}
+    } else {
+        output("/usr/bin/python3",["-I","-B","$res/subscriptions.py",choice.id.clone(),choice.model.clone()],root,700)
+    }
+    let failure=load("$root/failure").trim()
+    if !failure.is_empty() {warnings.push("CLI · $failure")}
     std.sys.Fs.remove_tree(root) catch {_ => ()}
-    if status.is_none() {return .None}
+    let .Some(reply)=status else {return .None}
     let result:Reply=std.json.decode(reply) catch {_ => return .None}
     let .Some(rows)=verify_items(parts,result) else {return .None}
-    .Some((move rows,result.summary.trim()))
+    .Some((move rows,result.summary.trim(),result.resolved_model.clone()))
 }
-priv fn save(res:str,home:str,folder:str,mut data:Meeting,local:bool,cloud:bool) ->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Process,std.sys.Stdio} fails {std.sys.IoError} {
+priv fn save(res:str,folder:str,mut data:Meeting,local:bool,choice:Choice) ->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.sys.Process,std.sys.Stdio} fails {std.sys.IoError} {
     std.sys.Fs.make_dir_all(folder)?
     for f in ["transcription.json","meeting.json","minutes.md","transcript.md","review.html"] {
         if exists("$folder/$f") {return problem("Không ghi đè kết quả đã có.")}
     }
     data.items=[]
     data.summary=""
-    data.engine=if local {""} else if cloud {"Codex"} else {"Qwen"}
+    data.engine=if local {""} else if choice.id=="qwen" {"Qwen"} else {choice.name.clone()}
+    data.requested_model=if local {""} else {choice.model.clone()}
+    data.analysis_model=""
+    data.analysis_seconds=0.0
     data.analysis="local"
     data.codex_seconds=0.0
     std.sys.Fs.write_atomic("$folder/transcription.json",std.json.encode(data))?
     if local {data.warnings.push("Chỉ chép lời trên máy. Chưa tổng hợp đầu việc.")} else {
         let start=std.sys.Clock.now()
-        if analyze(res,home,data.segments,cloud) is .Some((rows,brief)) {
+        let warnings:Vec<str> = []
+        if analyze(res,data.segments,choice,mut warnings) is .Some((rows,brief,actual)) {
+            data.analysis_model=if actual.is_empty() {choice.model.clone()} else {actual.clone()}
             data.summary=move brief
             data.items=move rows
             data.analysis="complete"
         } else {
             data.analysis="failed"
+            for hint in warnings {data.warnings.push(hint.clone());std.sys.Stdio.eprintln(hint)}
             data.warnings.push("${data.engine} chưa trả kết quả hợp lệ. Đã giữ lời thoại để thử lại.")
             std.sys.Stdio.eprintln("Đã lưu lời thoại. Chưa phân tích được bằng ${data.engine}.")
         }
-        if cloud {data.codex_seconds=(std.sys.Clock.now()-start).to_f64()/1000000000.0}
+        data.analysis_seconds=(std.sys.Clock.now()-start).to_f64()/1000000000.0
+        if choice.id=="codex" {data.codex_seconds=data.analysis_seconds}
     }
     let (md,words)=markdown(data,std.path.file_name(folder) catch {_ => "TinyMeet"})
     std.sys.Fs.write_atomic("$folder/meeting.json",std.json.encode(data))?
@@ -86,6 +96,10 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
         let _=output("/usr/bin/open",["$res/../.."])
         return 0u8
     }
+    if cmd=="models" {
+        std.sys.Stdio.write_out(load("$res/providers.json"))?
+        return 0u8
+    }
     if cmd=="home" {
         std.sys.Stdio.write_out(desktop(load("$res/style.css"),load("$res/bridge.js")))?
         return 0u8
@@ -101,21 +115,31 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
         return 0u8
     }
     if cmd=="--help" || cmd=="-h" {
-        std.sys.Stdio.write_out("tinymeet open | latest | list | vocab | import FILE | recover DIR | analyze DIR | review DIR\n--project DIR | --no-project   --terms TEXT   --out DIR   --local-only | --codex\nMặc định dùng Qwen trên máy. --codex gửi lời thoại cho Codex. --local-only chỉ chép lời trên máy.\n")?
+        std.sys.Stdio.write_out("tinymeet-blood open | models | latest | list | vocab | import FILE | recover DIR | analyze DIR | review DIR\n--project DIR | --no-project   --terms TEXT   --out DIR   --local-only | --provider qwen|codex|claude|gemini [--model ID]\nMặc định Qwen trên máy. --codex là --provider codex. CLI thuê bao gửi lời thoại cho nhà cung cấp đã chọn.\n")?
         return 0u8
     }
     let project=auto_project()
     let out=base.clone()
     let manual=""
     let local=false
-    let cloud=false
+    let provider=""
+    let model=""
     let file=""
     let i:u64=2
     while i<args.len() {
         let arg=args[i]
         i+=1
         if arg=="--no-project" {project="";continue}
-        if arg=="--codex" {cloud=true;continue}
+        if arg=="--codex" || arg=="--provider" {
+            if !provider.is_empty() {return problem("Chỉ chọn một nhà cung cấp.")}
+            if arg=="--codex" {provider="codex";continue}
+            if i>=args.len() || args[i].is_empty() {return problem("Thiếu --provider.")}
+            provider=args[i].clone();i+=1;continue
+        }
+        if arg=="--model" {
+            if i>=args.len() || args[i].is_empty() || !model.is_empty() {return problem("Cần đúng một model.")}
+            model=args[i].clone();i+=1;continue
+        }
         if arg=="--local-only" {local=true;continue}
         if arg=="--project" || arg=="--terms" || arg=="--out" {
             if i>=args.len() {return problem("Thiếu giá trị $arg")}
@@ -125,7 +149,10 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
             i+=1
         } else if !arg.starts_with("-") && file.is_empty() {file=arg.clone()} else {return problem("Tham số không hợp lệ. Xem tinymeet --help.")}
     }
-    if local && cloud {return problem("Không kết hợp --local-only với --codex.")}
+    if local && (!provider.is_empty() || !model.is_empty()) {return problem("--local-only chỉ chép lời, không chọn model.")}
+    if provider.is_empty() {provider="qwen"}
+    let providers:Vec<Provider> = std.json.decode(load("$res/providers.json")) catch {_=>return problem("Thiếu danh sách model.")}
+    let .Some(choice)=select_model(providers,provider,model) else {return problem("Sai nhà cung cấp hoặc model. Xem tinymeet-blood models.")}
     if project!="" && !exists(project) {return problem("Không tìm thấy project.")}
     if cmd=="vocab" {
         let (v,_)=scan(project,manual)
@@ -144,9 +171,9 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
             return 0u8
         }
         let clean:Vec<str> = []
-        for w in data.warnings {if !w.contains("Codex") && !w.contains("Qwen") && !w.starts_with("Chỉ chép lời trên máy.") {clean.push(w.clone())}}
+        for w in data.warnings {if !w.contains("chưa trả kết quả hợp lệ") && !w.starts_with("CLI · ") && !w.starts_with("Chỉ chép lời trên máy.") {clean.push(w.clone())}}
         data.warnings=move clean
-        return save(res,home,folder,mut data,local,cloud)?
+        return save(res,folder,mut data,local,choice)?
     }
     let inputs:Vec<Vec<std.json.Value>> = []
     let warning=""
@@ -161,7 +188,7 @@ priv fn run(args:Vec<str>)->u8 needs {std.sys.Fs,std.sys.Env,std.sys.Clock,std.s
     let (vocab,terms)=scan(project,manual)
     let .Some(data)=transcribe(res,inputs,mut vocab,terms) else {return problem("Không nhận được lời nói. Kiểm tra file, nguồn âm và FFmpeg.")}
     if warning!="" {data.warnings.push(warning.clone())}
-    save(res,home,folder,mut data,local,cloud)?
+    save(res,folder,mut data,local,choice)?
 }
 pub fn main()->u8 {
     provide {std.sys.Host} {
